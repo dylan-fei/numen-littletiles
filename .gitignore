@@ -1,0 +1,5 @@
+/build/
+/logs/
+*.class
+.idea/
+.vscode/

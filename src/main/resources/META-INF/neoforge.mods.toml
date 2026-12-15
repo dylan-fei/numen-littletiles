@@ -1,0 +1,37 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="numen_littletiles"
+version="0.1.0"
+displayName="Numen × LittleTiles"
+description="Sample mathematical solids into LittleTiles via Numen Lua."
+
+[[dependencies.numen_littletiles]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.numen_littletiles]]
+modId="numen"
+type="required"
+versionRange="[0.1.5]"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.numen_littletiles]]
+modId="numen_minecraft"
+type="required"
+versionRange="[0.1.5]"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.numen_littletiles]]
+modId="littletiles"
+type="required"
+versionRange="[1.6.0-pre245]"
+ordering="AFTER"
+side="BOTH"
