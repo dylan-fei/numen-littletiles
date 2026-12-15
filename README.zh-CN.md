@@ -6,7 +6,7 @@ NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑
 
 ## 兼容版本与安装
 
-目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5（含 numen_minecraft）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
+目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5 及以上（内嵌的 numen_minecraft 同样要求 0.1.5 及以上）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
 
 ## 快速开始
 

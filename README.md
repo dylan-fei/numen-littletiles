@@ -6,7 +6,7 @@ Build mathematical solids in Minecraft with a Numen companion. The bridge adds L
 
 ## Install
 
-Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 including numen_minecraft, LittleTiles 1.6.0-pre245 and CreativeCore 2.13.58. Install one bridge JAR in the mods directory and restart Minecraft. For multiplayer, install compatible versions on both sides. Obtain dependencies separately under their respective licenses.
+Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 or later including numen_minecraft 0.1.5 or later, LittleTiles 1.6.0-pre245 and CreativeCore 2.13.58. Install one bridge JAR in the mods directory and restart Minecraft. For multiplayer, install compatible versions on both sides. Obtain dependencies separately under their respective licenses.
 
 ## Start with a preview
 

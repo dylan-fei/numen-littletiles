@@ -35,7 +35,11 @@ if ($Libraries -or $Profile) {
         $_.Name -notmatch 'LittleTiles_BETA|numen-neoforge|CreativeCore'
     }).FullName
 }
-$numen = Find-BridgeJar $modSource 'numen-neoforge-1.21.1-0.1.5.jar'
+$numen = Find-BridgeJar $modSource '*numen-neoforge-1.21.1-*.jar'
+if ([IO.Path]::GetFileName($numen) -notmatch 'numen-neoforge-1\.21\.1-(\d+\.\d+\.\d+)' -or
+    [version]$Matches[1] -lt [version]'0.1.5') {
+    throw 'Numen 0.1.5 or later is required.'
+}
 $lt = Find-BridgeJar $modSource '*LittleTiles_BETA_v1.6.0-pre245_mc1.21.1.jar'
 $core = Find-BridgeJar $modSource 'CreativeCore*1.21.1.jar'
 Push-Location $PSScriptRoot
@@ -43,7 +47,9 @@ try {
     $out = "build/run-$([guid]::NewGuid().ToString('N'))"
     New-Item -Type Directory -Path $out | Out-Null
     # The Windows Java launcher reads argument files using the system code page.
-    # Use an ASCII path for the localized LittleTiles filename.
+    # Keep localized mod filenames out of Java argument files.
+    Copy-Item -LiteralPath $numen -Destination "$out/Numen.jar"
+    $numen = (Resolve-Path -LiteralPath "$out/Numen.jar").Path
     Copy-Item -LiteralPath $lt -Destination "$out/LittleTiles.jar"
     $lt = "$out/LittleTiles.jar"
     Push-Location $out
