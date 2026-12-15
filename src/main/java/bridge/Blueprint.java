@@ -1,0 +1,85 @@
+package bridge;
+
+import net.minecraft.nbt.*;
+import java.nio.file.*;
+import java.util.function.BooleanSupplier;
+
+/** LittleGroup SNBT for plain non-structure cuboids. Coordinates relative to the draft origin. */
+final class Blueprint {
+    static CompoundTag export(Plan.Spec spec,Plan model) {
+        var group=new CompoundTag();
+        var tiles=new CompoundTag();
+        int g=spec.grid(),minX=Integer.MAX_VALUE,minY=minX,minZ=minX,maxX=0,maxY=0,maxZ=0;
+        for(var c:model.cells()) {
+            int x=(c.x()-spec.ox())*g,y=(c.y()-spec.oy())*g,z=(c.z()-spec.oz())*g;
+            for(var e:c.parts().entrySet()) {
+                var list=tiles.getList(e.getKey(),11);
+                if(list.isEmpty()) { list.add(new IntArrayTag(new int[]{-1})); tiles.put(e.getKey(),list); }
+                for(var b:e.getValue()) {
+                    list.add(new IntArrayTag(new int[]{x+b.x(),y+b.y(),z+b.z(),x+b.u(),y+b.v(),z+b.w()}));
+                    minX=Math.min(minX,x+b.x());minY=Math.min(minY,y+b.y());minZ=Math.min(minZ,z+b.z());
+                    maxX=Math.max(maxX,x+b.u());maxY=Math.max(maxY,y+b.v());maxZ=Math.max(maxZ,z+b.w());
+                }
+            }
+        }
+        if(model.cells().isEmpty()) minX=minY=minZ=0;
+        group.put("t",tiles); group.putInt("grid",g);
+        group.putInt("tiles",tiles.size()); group.putInt("boxes",model.boxes());
+        group.putIntArray("min",new int[]{minX,minY,minZ});
+        group.putIntArray("size",new int[]{maxX-minX,maxY-minY,maxZ-minZ});
+        return group;
+    }
+
+    static Models.Design read(Path imports,String file,int x,int y,int z,BooleanSupplier stop) throws Exception {
+        if(!file.matches("[a-zA-Z0-9_-]{1,64}[.]snbt")) throw new IllegalArgumentException("Expected a simple .snbt filename");
+        Path path=imports.resolve(file);
+        if(Files.isSymbolicLink(path)||!Files.isRegularFile(path)||Files.size(path)>16L*1024*1024)
+            throw new IllegalArgumentException("Missing or oversized blueprint in imports/");
+        String text=Files.readString(path);
+        int level=0;
+        for(int i=0;i<text.length();i++) {
+            char ch=text.charAt(i);
+            if(ch=='{'||ch=='[') level++;
+            if(ch=='}'||ch==']') level--;
+            if(level<0||level>16) throw new IllegalArgumentException("Invalid blueprint nesting");
+        }
+        return decode(TagParser.parseTag(text),x,y,z,stop);
+    }
+    static Models.Design decode(CompoundTag group,int x,int y,int z,BooleanSupplier stop) {
+        if(group.contains("c",10)&&!group.contains("t")) group=group.getCompound("c");
+        if(group.contains("c")||group.contains("s")||group.contains("e"))
+            throw new IllegalArgumentException("Only ordinary LittleGroup cuboids are supported");
+        var tiles=group.getCompound("t");
+        int g=group.contains("grid")?group.getInt("grid"):16;
+        if(g<1||g>64||Integer.bitCount(g)!=1||tiles.isEmpty()||tiles.size()>128)
+            throw new IllegalArgumentException("Unsupported grid or palette");
+        int[] max=new int[3];
+        int count=0;
+        for(String id:tiles.getAllKeys()) {
+            if(id.length()>192||!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IllegalArgumentException("Invalid block ID");
+            var list=tiles.getList(id,11);
+            if(list.size()<2||list.getIntArray(0).length!=1) throw new IllegalArgumentException("Expected color prefix");
+            for(int i=0;i<list.size();i++) {
+                int[] a=list.getIntArray(i);
+                if(a.length==1&&a[0]==-1) continue;
+                if(a.length!=6||++count>262144) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
+                for(int j=0;j<3;j++) {
+                    if(a[j]<0||a[j]>=a[j+3]||a[j+3]>1024*g) throw new IllegalArgumentException("Invalid bounds");
+                    max[j]=Math.max(max[j],a[j+3]);
+                }
+            }
+        }
+        var builder=new Models.Builder(new Plan.Spec(x,y,z,(max[0]+g-1)/g,(max[1]+g-1)/g,(max[2]+g-1)/g,g,"blueprint"));
+        for(String id:tiles.getAllKeys()) {
+            var list=tiles.getList(id,11);
+            for(int i=1;i<list.size();i++) {
+                int[] b=list.getIntArray(i);
+                if(b.length==1) continue;
+                for(int j=b[1]/g;j*g<b[4];j++) for(int k=b[2]/g;k*g<b[5];k++) for(int h=b[0]/g;h*g<b[3];h++)
+                    builder.add(h,j,k,id,new Plan.Box(Math.max(0,b[0]-h*g),Math.max(0,b[1]-j*g),Math.max(0,b[2]-k*g),
+                        Math.min(g,b[3]-h*g),Math.min(g,b[4]-j*g),Math.min(g,b[5]-k*g)));
+            }
+        }
+        return builder.finish(stop);
+    }
+}

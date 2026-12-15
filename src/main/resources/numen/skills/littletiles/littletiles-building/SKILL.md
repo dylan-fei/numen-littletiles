@@ -1,37 +1,44 @@
 ---
 name: littletiles-building
-description: 用 Numen MCP 和 littletiles.formula 规划、预览、建造并核验 LittleTiles 微方块建筑。适用于精细构件、曲面和多材质建筑。
+description: 在 Numen 工作区离线建造、渲染、编辑 LittleTiles 草稿，检查后再按编号提交，支持追加、填充、续建和撤销。
 ---
 
 # LittleTiles 建造指南
 
-在 Numen MCP 里用 ApiSearch 查询 `select:littletiles,littletiles.formula`。用同一个 companion 的 Lua 工具执行下列步骤，每次都重新定义局部变量。先单独执行 `print(littletiles.formula.grids())`。选择返回列表中的精度，主体通常用 8 或 16，细节可用 32。
+先用 Numen MCP 的 ApiSearch 查询 `select:littletiles.formula,littletiles.workspace`。固定同一伙伴和维度。先单独执行 `print(littletiles.formula.grids())` 选择可用精度。阶段之间重新定义 Lua 局部变量。一次程序只启动一项长任务，等待它完成。
 
-## 选址与设计
+## 先做草稿，检查后再提交
 
-用 minecraft.scan.block 检查地基和净空，避开玩家、生物和已有建筑。入口对准来路，先确定脚下高度、通行净宽和屋檐外挑。preview 与 build 的参数依次为世界最小角 X、Y、Z，沿正 X、Y、Z 的整格宽、高、深，每格分割数和规则字符串。preview 只统计，不产生投影。
-
-公式中的 x、y、z 是相对整个包围盒中心的微格中心坐标，以方块为单位，Y 向上。r 是到中心的距离。支持 pi、+ - * / % ^、比较、&& || !、abs、sin、cos、sqrt、floor、ceil、exp、min、max、atan2，角度用弧度。用分号分隔“方块ID=条件”，从左到右首个非零命中生效，未命中留空。使用有效的默认方块 ID，先写装饰再写主体。
+1. 选址用 minecraft.scan.block 检查地基、出入口、净空和周边玩家。世界最小角是包围盒的最低 X、Y、Z，尺寸沿正轴，以整格计。无需读取现场时用 workspace.stage，参数与 formula.preview 一样。后者还统计非空气及不可用位置。两者都保存草稿，不放置方块。
+2. 用 workspace.inspect(id) 看坐标、尺寸、网格、材质、轮廓与 folder。读取该目录的 front.png、back.png、top.png、elevation.png。PNG 表示草稿几何与近似配色，未合成现场；玻璃画成不透明。无文件访问时查看 details 和工作区投影，不声称已查看 PNG。可用 workspace.project(id) 给附近主人显示短暂粒子轮廓。
+3. 核对体量、朝向、支撑、通道、屋檐和材质。需要修改就另建草稿，或用 combine、transform。用 workspace.list() 找回最近编号。只在用户授权建造、已检查草稿并满足用户要求的确认条件后，另起程序提交选定的完整编号。仅请求设计或预览时停在这里。
 
 ## 示例：三格见方的四柱亭
 
-以下坐标仅作示范。替换为已检查的空地。地台厚 1/4 格，柱间留空，屋顶沿四边收坡。
+用已核实的位置替换示例坐标。主体按 1/8 采样，屋檐按 1/16 采样，输出为 1/16。执行后先看草稿，正常应有 22 个非空格。
 
 ```lua
 local f = littletiles.formula
 local X,Y,Z = 0,80,0
-local rules = "polished_andesite=y<-1.25;" ..
-  "red_concrete=y<0.875 && abs(abs(x)-1)<0.125 && abs(abs(z)-1)<0.125;" ..
+local rules = "polished_andesite@8=y<-1.25;" ..
+  "red_concrete@8=y<0.875 && abs(abs(x)-1)<0.125 && abs(abs(z)-1)<0.125;" ..
   "dark_oak_planks=y>=0.875 && y<1;" ..
   "deepslate_tiles=y>=1 && max(abs(x),abs(z))<3*(1.5-y)"
 local p = f.preview(X,Y,Z,3,3,3,16,rules)
-print(p)
--- 确认有建造授权、选址安全、blocked 为 0 且 blocks 大于 0 后再启用下一行
--- print(f.build(X,Y,Z,3,3,3,16,rules))
+print(p.id, p.folder, p.blocks, p.blocked)
+print(p.details)
 ```
 
-## 分区和验收
+## 公式与组件
 
-单次最多 64 格、262144 个采样点、8 条规则。超限时降低精度或按整格分区。分区内把 x 替换成 (x+分区中心X-整体中心X) 的数值化形式，y、z 同理。不同精度须分开调用。每格所需材质合并到一次调用，无法追加到已有容器。
+x、y、z 是相对整个包围盒中心的微格中心坐标，Y 向上。r 为三维半径。规则用分号分隔，格式为 方块ID@采样精度=条件。@精度 可省略，显式精度必须整除输出网格。首个非零条件决定材质，未命中留空。支持 pi、+ - * / % ^、比较、&& || !、abs sin cos sqrt floor ceil exp min max atan2。角度用弧度。
 
-检查 blocked 为 0、blocks 大于 0 和 boxes 数量合理，再用相同参数 build。它通过 Numen 权限执行 setblock keep。核对 placed 与 blocks，抽查已放置坐标的 `data get block X Y Z content.tiles`。失败可能部分完成，先复查现场，只补空缺，不清除原建筑。
+使用 box(宽,高,深)、sphere(半径)、cylinder(半径,高)、torus(大半径,管半径)、arch(半径,厚,深)、wedge(宽,高,深)。move(偏移X,偏移Y,偏移Z,形状)、turn(弧度,形状)、repeat(周期X,周期Y,周期Z,形状) 支持嵌套；尺寸与偏移用数字字面量。示例 `quartz_block=box(3,2,1) && !cylinder(0.6,3)`。自动按整格分区。每个设计至多 65536 格、2^29 个采样点、128 条规则；复杂曲面超限就拆成多个草稿。
+
+combine(左编号,右编号,操作) 按世界坐标组合。union 保留左侧重叠材质，append 拒绝重叠，overwrite 优先右侧，subtract 挖空，intersect 保留交集，replace 只替换交集材质。transform(编号,X,Y,Z,操作) 指定新最小角，操作可用 move、right、left、mirror_x、mirror_z。它们只产生新草稿。blueprint(文件名,X,Y,Z) 读取工作区 imports 目录中的普通 LittleGroup .snbt。
+
+## 提交与验收
+
+用 `print(littletiles.workspace.commit('已检查的编号','keep'))`。keep 需要指令权限且只写空气；resume 只跳过完全相同的格子并补建空格。append 用原生 LittleTiles 动作追加，碰撞时拒绝。fill 裁掉与已有微块重叠的部分。原生模式可能消耗材料，避开特殊结构、带状态或变形块。blocked=-1 表示未检查，不能当作安全。旧接口 f.build 仅接受已预览的相同参数。
+
+写入方式由服务器配置，默认分批。用 workspace.control('status') 查进度，另有 pause、resume、cancel。中途失败或取消可能已有部分写入，先核查现场。核对 placed 和预期，抽查 data get block X Y Z content.tiles。获得撤销授权后可用 workspace.undo(id) 撤销本会话最近一次仍未被修改的放置。

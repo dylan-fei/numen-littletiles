@@ -2,69 +2,133 @@ package bridge;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
+import java.util.concurrent.CancellationException;
 
+/** Pure geometry. No game objects or calls from worker threads. */
 record Plan(List<Cell> cells, int voxels, int boxes) {
-    record Rule(String material, Expression.Node predicate) {}
-    record Cell(int x, int y, int z, String command) {}
+    record Rule(String material, int grid, Expression.Node predicate) {}
+    record Cell(int x, int y, int z, int grid, Map<String,List<Box>> parts,
+                int voxels, int boxes, String command) {}
     record Box(int x, int y, int z, int u, int v, int w) {
-        String tag() {
-            // LittleCollection.loadExtended expects a face cache before the 6 coordinates.
-            return "[I;0,"+x+","+y+","+z+","+u+","+v+","+w+"]";
+        String tag() { return "[I;0,"+x+","+y+","+z+","+u+","+v+","+w+"]"; }
+        int volume() { return (u-x)*(v-y)*(w-z); }
+    }
+    record Spec(int ox,int oy,int oz,int sx,int sy,int sz,int grid,String rules) {
+        int volume() { return sx*sy*sz; }
+        void check() {
+            if (grid<1 || grid>64 || Integer.bitCount(grid)!=1 ||
+                sx<1 || sy<1 || sz<1 || sx>1024 || sy>1024 || sz>1024 ||
+                volume()>65536 || (long)volume()*grid*grid*grid>536870912L)
+                throw new IllegalArgumentException("Limit: axes 1..1024, 65536 cells, 2^29 samples, power-of-two grid <=64");
+            if (Math.abs((long)ox)+sx>30000000 || Math.abs((long)oz)+sz>30000000 || Math.abs((long)oy)>30000000)
+                throw new IllegalArgumentException("Coordinates out of range");
+            if (rules.isBlank() || rules.length()>16384) throw new IllegalArgumentException("Expected 1..16384 characters");
         }
     }
 
-    static Plan sample(int ox, int oy, int oz, int sx, int sy, int sz, int g,
-                       String spec, Consumer<String> validate) {
-        if (g < 1 || g > 64 || sx < 1 || sy < 1 || sz < 1 ||
-            sx > 64 || sy > 64 || sz > 64 || sx*sy*sz > 64 ||
-            (long)sx*sy*sz*g*g*g > 262144)
-            throw new IllegalArgumentException("Limit: grid 1..64, 1..64 blocks total, 262144 samples");
-        if (Math.abs((long)ox)+sx > 30000000 || Math.abs((long)oz)+sz > 30000000 || Math.abs((long)oy)>30000000)
-            throw new IllegalArgumentException("Coordinates out of range");
-        if (spec.length() > 1024) throw new IllegalArgumentException("Rules exceed 1024 characters");
+    static List<Rule> compile(Spec s) {
+        s.check();
         var rules = new ArrayList<Rule>();
-        for (String part : spec.split(";", -1)) {
+        for (String part : s.rules.split(";", -1)) {
             String[] pair = part.split("=", 2);
-            if (pair.length != 2 || rules.size() >= 8)
-                throw new IllegalArgumentException("Expected 1..8 material=condition rules");
-            String id = pair[0].strip();
+            if (pair.length != 2 || rules.size() >= 128)
+                throw new IllegalArgumentException("Expected 1..128 material[@grid]=condition rules");
+            String[] fields = pair[0].strip().split("@",-1);
+            String id = fields[0];
             if (!id.contains(":")) id = "minecraft:" + id;
-            if (!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IllegalArgumentException("Bad block id: " + id);
-            validate.accept(id);
-            rules.add(new Rule(id, Expression.compile(pair[1])));
+            if (fields.length>2 || id.length()>192 || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                throw new IllegalArgumentException("Bad block id: " + id);
+            int g = fields.length==1 ? s.grid : Integer.parseInt(fields[1]);
+            if (g<=0 || s.grid%g!=0) throw new IllegalArgumentException("Rule grid must divide output grid");
+            rules.add(new Rule(id,g,Expression.compile(pair[1])));
         }
-        var cells = new ArrayList<Cell>();
-        int voxels = 0, boxes = 0;
-        for (int j=0; j<sy; j++) for (int k=0; k<sz; k++) for (int i=0; i<sx; i++) {
-            String[] field = new String[g*g*g];
-            for (int y=0; y<g; y++) for (int z=0; z<g; z++) for (int x=0; x<g; x++) {
-                double px = i+(x+.5)/g-sx*.5, py = j+(y+.5)/g-sy*.5, pz = k+(z+.5)/g-sz*.5;
-                for (Rule rule : rules) {
-                    if (rule.predicate.at(px,py,pz) != 0) {
+        return List.copyOf(rules);
+    }
+
+    // One independent world cell, retaining the center of the entire design.
+    static Cell render(Spec s,List<Rule> rules,int index,BooleanSupplier stopped) {
+        int i=index%s.sx,k=index/s.sx%s.sz,j=index/s.sx/s.sz,g=s.grid;
+        int wx=s.ox+i, wy=s.oy+j, wz=s.oz+k;
+        double x0=i-s.sx*.5, y0=j-s.sy*.5, z0=k-s.sz*.5;
+        var candidates = new ArrayList<Rule>();
+        for (Rule rule : rules) {
+            int classification = rule.predicate.classify(x0,y0,z0,1);
+            if (classification<0) continue;
+            if (classification>0 && candidates.isEmpty())
+                return cell(wx,wy,wz,g,Map.of(rule.material,List.of(new Box(0,0,0,g,g,g))));
+            candidates.add(rule);
+            if (classification>0) break;
+        }
+        if (candidates.isEmpty()) return null;
+        String[] field = new String[g*g*g];
+        if(candidates.size()==1 && candidates.getFirst().grid==g && candidates.getFirst().predicate instanceof Geometry.Solid solid) {
+            subdivide(field,g,0,0,0,g,x0,y0,z0,solid,candidates.getFirst().material,stopped);
+            return cell(wx,wy,wz,g,merge(field,g));
+        }
+        for (int y=0; y<g; y++) {
+            if (stopped.getAsBoolean()) throw new CancellationException();
+            for (int z=0; z<g; z++) for (int x=0; x<g; x++) {
+                for (Rule rule : candidates) {
+                    int d = g/rule.grid;
+                    if (rule.predicate.at(x0+(x/d+.5)/rule.grid,y0+(y/d+.5)/rule.grid,z0+(z/d+.5)/rule.grid)!=0) {
                         field[(y*g+z)*g+x] = rule.material;
-                        voxels++;
                         break;
                     }
                 }
             }
-            var parts = merge(field,g);
-            if (parts.isEmpty()) continue;
-            StringJoiner materials = new StringJoiner(",");
-            for (var entry : parts.entrySet()) {
-                StringJoiner tags = new StringJoiner(",");
-                tags.add("[I;-1]");
-                entry.getValue().forEach(box -> tags.add(box.tag()));
-                boxes += entry.getValue().size();
-                materials.add("\"" + entry.getKey() + "\":[" + tags + "]");
-            }
-            int x=ox+i, y=oy+j, z=oz+k;
-            String cmd = "setblock "+x+" "+y+" "+z+" littletiles:tiles{grid:"+g+
-                         ",content:{tiles:{"+materials+"}}} keep";
-            if (cmd.length()>30000 || boxes>8192)
-                throw new IllegalArgumentException("Too many boxes. Reduce grid or simplify rules");
-            cells.add(new Cell(x,y,z,cmd));
         }
-        return new Plan(List.copyOf(cells),voxels,boxes);
+        return cell(wx,wy,wz,g,merge(field,g));
+    }
+
+    // Eight children only at an uncertain boundary. An arbitrary expression has no such guarantee.
+    private static void subdivide(String[] field,int g,int i,int j,int k,int n,double x,double y,double z,
+                                  Geometry.Solid solid,String id,BooleanSupplier stopped) {
+        if(stopped.getAsBoolean()) throw new CancellationException();
+        double d=(double)n/g;
+        int region=solid.classify(x,y,z,d);
+        if(region<0) return;
+        if(region>0 || n==1) {
+            if(region>0 || solid.at(x+d/2,y+d/2,z+d/2)!=0)
+                Volumes.paint(field,g,g,new Box(i,j,k,i+n,j+n,k+n),id);
+            return;
+        }
+        int h=n/2;
+        for(int a=0;a<2;a++) for(int b=0;b<2;b++) for(int c=0;c<2;c++)
+            subdivide(field,g,i+h*a,j+h*b,k+h*c,h,x+a*d/2,y+b*d/2,z+c*d/2,solid,id,stopped);
+    }
+
+    static Cell cell(int x,int y,int z,int g,Map<String,List<Box>> parts) {
+        if (parts.isEmpty()) return null;
+        int boxes=0, voxels=0;
+        StringJoiner materials = new StringJoiner(",");
+        for (var entry : parts.entrySet()) {
+            StringJoiner tags = new StringJoiner(",");
+            tags.add("[I;-1]");
+            for (Box box : entry.getValue()) {
+                tags.add(box.tag());
+                voxels+=box.volume();
+                boxes++;
+            }
+            materials.add("\"" + entry.getKey() + "\":[" + tags + "]");
+        }
+        String cmd = "setblock "+x+" "+y+" "+z+" littletiles:tiles{grid:"+g+
+                     ",content:{tiles:{"+materials+"}}} keep";
+        return new Cell(x,y,z,g,parts,voxels,boxes,cmd);
+    }
+
+    // Reference path for deterministic tests.
+    static Plan sample(int ox,int oy,int oz,int sx,int sy,int sz,int grid,String rules,Consumer<String> check) {
+        Spec s=new Spec(ox,oy,oz,sx,sy,sz,grid,rules);
+        var program=compile(s);
+        program.forEach(r->check.accept(r.material));
+        var cells=new ArrayList<Cell>();
+        int count=0, boxes=0;
+        for (int i=0;i<s.volume();i++) {
+            var c=render(s,program,i,()->false);
+            if (c!=null) { cells.add(c); count+=c.voxels; boxes+=c.boxes; }
+        }
+        return new Plan(List.copyOf(cells),count,boxes);
     }
 
     // Expand a run into a rectangle then a cuboid. Consume each voxel once.

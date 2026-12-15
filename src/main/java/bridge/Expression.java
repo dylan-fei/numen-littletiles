@@ -6,7 +6,15 @@ import java.util.regex.Pattern;
 
 /** Small numeric language. No user code, reflection or external state. */
 final class Expression {
-    interface Node { double at(double x, double y, double z); }
+    interface Node {
+        double at(double x, double y, double z);
+        // -1 empty, +1 solid, 0 requires sampling. Only proven bounds are used.
+        default int classify(double x,double y,double z,double size) { return 0; }
+    }
+    record Constant(double value) implements Node {
+        public double at(double x,double y,double z) { return value; }
+        public int classify(double x,double y,double z,double size) { return value==0 ? -1 : 1; }
+    }
     private static final Pattern NUMBER = Pattern.compile("(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?");
     private static final String[][] OPS = {
         {"||"}, {"&&"}, {"==","!=","<=",">=","<",">"}, {"+","-"}, {"*","/","%"}
@@ -58,7 +66,10 @@ final class Expression {
     }
 
     private Node unary() {
-        if (take("-")) return apply(a -> -a, unary());
+        if (take("-")) {
+            Node arg=unary();
+            return arg instanceof Constant c ? new Constant(-c.value) : apply(a -> -a, arg);
+        }
         if (take("+")) return unary();
         if (take("!")) return apply(a -> a == 0 ? 1 : 0, unary());
         Node base = atom();
@@ -76,7 +87,7 @@ final class Expression {
             double v = Double.parseDouble(match.group());
             if (!Double.isFinite(v)) throw error("Non-finite literal");
             pos = match.end();
-            return (x,y,z) -> v;
+            return new Constant(v);
         }
         int start = pos;
         while (pos < source.length() && Character.isLetter(source.charAt(pos))) pos++;
@@ -90,6 +101,12 @@ final class Expression {
             case "" -> throw error("Expected number or variable");
             default -> {
                 need("(");
+                if (Geometry.known(name)) {
+                    var args=new java.util.ArrayList<Node>();
+                    do { args.add(parse(0)); } while (take(","));
+                    need(")");
+                    yield Geometry.make(name,args);
+                }
                 Node a = parse(0);
                 if (take(",")) {
                     Node b = parse(0);

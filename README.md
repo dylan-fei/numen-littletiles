@@ -1,52 +1,95 @@
 # Numen × LittleTiles
 
-NeoForge 1.21.1 模组。向 Numen 注册 littletiles.formula，MCP Agent 可从 ApiSearch 查询，再用 Lua 调用。无需另开 MCP 服务。仅适配本实例的 Numen 0.1.5（含 numen_minecraft）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58 和 NeoForge 21.1.267。
+NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
 
-## 安装和验证
+## 兼容版本与安装
 
-使用 JDK 21 或更高版本，在本目录运行 PowerShell。脚本从上级实例目录与启动器的 libraries 加载依赖，编译目标为 Java 21。保持当前目录结构，也可以用 -Instance 指定相同布局的实例路径。
+目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5（含 numen_minecraft）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
 
-```powershell
-./build.ps1
-./build.ps1 -Install
-```
+## 快速开始
 
-第一条编译、运行断言测试并生成 build/numen-littletiles-0.1.0.jar。第二条重新构建并复制到实例 mods。同名文件会更新。安装后完整重启 Minecraft，进入世界并让 MCP 连接伙伴。多人游戏需服务端安装相同依赖和桥接模组。不要在加载期间更换 JAR。
+使用同一个伙伴，先在 Numen ApiSearch 查询 `select:littletiles,littletiles.formula,littletiles.workspace`，使用 Lua 执行 `print(littletiles.formula.grids())`。模组随包提供 [Agent 技能](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md)。每段程序首次调用时还会通过非紧急事件发送正文。
 
-1. 在 Numen ApiSearch 中查询 `select:littletiles,littletiles.formula`，确认有 grids、preview、build。
-2. 用 Numen Lua 运行 `print(littletiles.formula.grids())`，以实际返回列表为准。
-3. 找一处无人且已加载的空地，改好下方坐标。先运行 preview。它返回统计数据，不创建投影。
-4. 确认 blocked 为 0、blocks 大于 0 后执行 build。最后检查 placed 和方块实体的 content.tiles。示例文件在 [examples](examples)。
+下面的例子只生成草稿。选择目标最小角和受支持的精度。
 
 ```lua
-local f = littletiles.formula
-local rules = "gold_block=r<0.2;glass=r<0.48"
-print(f.preview(0,80,0,1,1,1,16,rules))
--- print(f.build(0,80,0,1,1,1,16,rules))
--- print(minecraft.command.run("data get block 0 80 0 content.tiles"))
+local w = littletiles.workspace
+local d = w.stage(0,80,0,3,3,3,16,"gold_block@8=sphere(.6);glass=shell(.15,sphere(1.3))")
+print(d.id, d.folder, d.details)
 ```
 
-预期结果为 1 个方块、1904 个填充采样点和 143 个长方体。build 使用 Numen 的 CommandApi.run 逐格执行 setblock keep，须有对应指令权限，可能弹出授权请求。它不会扣除生存材料。空地检查不判断玩家和生物占位。不会向已有 LittleTiles 容器追加内容。操作期间不要切换维度。中途取消、权限拒绝或目标变化可能留下已完成部分，无自动回滚。
+查看返回目录里的 front.png、back.png、top.png 和 elevation.png。渲染使用深度缓冲和近似颜色，玻璃按不透明处理。使用 `w.inspect(id)` 获取文字轮廓和材料分布，或用 `w.project(id)` 向附近主人短暂显示粒子采样点。检查现场和设计，通过后再单独执行以下程序。将占位符换成完整的草稿编号。
 
-## Agent 建造技能
+```lua
+local w = littletiles.workspace
+local id = "REVIEWED_DRAFT_ID"
+print(w.commit(id, "keep"))
+```
 
-模组将 [littletiles-building](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) 随 JAR 注册到 Numen 技能库。用 ApiSearch 查询 `select:littletiles` 可以在动工前阅读完整指南。已挂载该技能的伙伴也可用 Skill 工具按名称读取。
+草稿保存在游戏目录的 `numen-littletiles-workspaces/`，按拥有者、伙伴、世界目录和维度隔离。目录名称使用摘要。模型编号取模型 SHA-256 的前 128 位，提交时重新验证。草稿长期保留，移动世界目录会改变工作区定位。模型文件和图片不要手工覆盖，外部蓝图放在工作区的 imports 子目录内。
 
-每段 Lua 程序第一次进入 grids、preview 或 build 时，模组通过 Numen 的非紧急事件 littletiles_building_skill 把正文发给调用者，无需手动挂载。相同伙伴在同一程序内只发一次，按伙伴和程序编号保留最近 256 条去重记录。事件随执行回执或后续 get_events 到达，不会在 Lua 程序执行途中暂停让 Agent 阅读。建议先单独调用 grids，阅读后再准备预览。调用参数在进入函数前就被 SDK 拒绝时不会发送。
+## 接口
 
-## 公式
+| Lua 函数 | 行为 |
+|---|---|
+| `formula.grids()` | 返回 LittleTiles 启用且桥接支持的网格 |
+| `workspace.stage(x,y,z,w,h,d,grid,rules)` | 不检查现场，只保存、渲染草稿 |
+| `formula.preview(...)` | 同样的八个参数，生成草稿并统计不可用格 |
+| `formula.build(...)` | 兼容接口，要求已预览完全相同的参数，按 keep 提交 |
+| `workspace.list()`、`inspect(id)` | 列出最近 30 个草稿，或读取指定草稿 |
+| `workspace.combine(a,b,op)` | 世界坐标下组合两个草稿，输出新的草稿 |
+| `workspace.transform(id,x,y,z,op)` | 复制到新最小角，支持 move、right、left、mirror_x、mirror_z |
+| `workspace.blueprint(file,x,y,z)` | 导入 imports 中普通未染色的 LittleGroup SNBT 并渲染 |
+| `workspace.project(id)` | 显示临时粒子，不写方块 |
+| `workspace.commit(id,mode)` | 明确选择草稿和放置模式后提交 |
+| `workspace.control(op)` | status、pause、resume、cancel，作用于当前伙伴 |
+| `workspace.undo(id)` | 尝试撤销当前会话最近一次仍未被改动的提交，重新检查权限 |
 
-preview 和 build 都接受八个位置参数 `(x, y, z, width, height, depth, grid, rules)`。前三个是包围盒最小角的世界整格坐标，后三个尺寸沿 X、Y、Z 正方向，以完整方块为单位。grid 为每格每轴的分割数。一次调用采用一种精度，不同区域可以分别调用。
+各函数位于 `littletiles` 下。长任务使用 Numen 的任务槽，避免同一伙伴同时启动两个长任务。提交会重新读取区块、边界和目标内容。blocked=-1 表示没有检查现场。返回的 placed 为实际修改的格数。检查关键位置的 content.tiles 和实际通行空间。撤销记录只保留在内存中，不能跨重启使用。
 
-公式内 x、y、z 表示相对整个包围盒中心的局部坐标，单位为方块，Y 向上。采样在微格中心，例如 x = (微格序号 + 0.5) / grid − width / 2。r 表示到中心的三维距离。角度用弧度。
+### 设计与组合
 
-- 规则格式为 `方块ID=条件;方块ID=条件`，最多 8 条。按顺序取首个非零结果，未命中留空。省略命名空间时使用 minecraft。支持注册过且通过 LittleAction.isBlockValid 的默认方块状态，不接受附加 NBT 或方块属性。
-- 支持数字、pi、括号、+ - * / % ^、< <= > >= == !=、&& || !，以及 sin、cos、sqrt、abs、floor、ceil、exp、min、max、atan2。^ 为右结合幂。逻辑短路，可用 `x>=0 && sqrt(x)<0.5` 防止无效运算。非有限结果会拒绝整个计划。
-- 单次包围盒至多 64 方块、262144 采样点，精度受 LittleTiles 当前配置及桥接上限 64 共同限制。每格最多 1024 个合并长方体和 30000 个命令字符，总计最多 8192 个长方体。规则文本上限 1024 字符，表达式最多 128 个操作符和标点。超限请降低精度或按整格分区并调整局部坐标。
-- 返回 blocks（非空格）、voxels（填充微格）、boxes（合并长方体）、blocked（被占用、未加载或越界的非空格）、placed（成功放置格数）。
+局部坐标 x、y、z 以整个包围盒中心为原点，单位为方块。Y 朝上，正轴沿世界坐标。微格中心采样。r 为三维半径。规则按顺序首个非零命中，未命中留空。材质使用默认方块 ID，省略命名空间时为 minecraft。可写 `stone@8=box(2,1,2);gold_block=sphere(1.2)` 在 16 格网格内混用 8 格采样，规则精度必须整除输出精度。
 
-## 测试与版本
+支持算术、比较、逻辑短路、pi、abs、sin、cos、sqrt、floor、ceil、exp、min、max、atan2。^ 表示幂。角度用弧度。几何函数接受数字字面量作为尺寸，形状可嵌套。
 
-离线测试覆盖公式优先级、短路和错误输入、跨格采样、多种精度、100 组随机几何合并回读、Minecraft TagParser、LittleTiles LittleBox.createExtended、Numen 注册及 ApiSearch。测试未启动完整游戏，不验证实时渲染或服务端权限交互。
+- sphere(r)、box(w,h,d)、cylinder(r,h)、cone(r,h)、ellipsoid(rx,ry,rz)、torus(R,r)、arch(r,厚度,深度)、wedge(w,h,d)、polygon(边数,内切半径,高度)、spiral(半径,螺距,管半径)。
+- move(dx,dy,dz,形状)、turn(绕Y轴弧度,形状)、mirror(轴序号,形状)、repeat(x周期,y周期,z周期,形状)、extrude(高度,水平截面)、shell(厚度,形状)。shell 支持球、盒、圆柱和环体。
+- union 保留重叠处左材质，append 禁止重叠，overwrite 优先右侧，subtract 从左侧扣除右侧，intersect 保留交集，replace 只替换相交区域的材质。以上只编辑草稿。
+- 每份草稿导出 blueprint.snbt。仅支持普通轴对齐长方体子集。斜面与曲面使用微格近似，不支持原生变形盒、动态结构、染色和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
 
-参考 [Numen 源码](https://github.com/Dwinovo/minecraft-numen/tree/ef3c3b7) 与 [LittleTiles 源码](https://github.com/CreativeMD/LittleTiles/tree/096c19723ea9b1cd5b3495effd7537f561cf0e74)。本地参考仓库在 build/upstream，不参与编译和发布。升级时应先验证 SDK 签名和 LittleCollection.loadExtended 的颜色及面缓存格式。
+### 提交策略
+
+在游戏的 `config/numen-littletiles.properties` 使用[配置样例](numen-littletiles.properties)。每次提交重新读取，未提供配置时用默认值。
+
+| 设置 | 默认 | 意义 |
+|---|---|---|
+| writeMode | batched | batched 分批放置，single 在检查与授权完成后同一游戏刻写入 |
+| blocksPerTick | 4 | 分批模式单任务每刻块数上限，随刻耗时降速 |
+| microsPerTick | 1800 | 分批软时间预算，无法抢占单次原生调用 |
+| singleMaxBlocks | 512 | 一次写入上限，超出则拒绝，可设 1 到 4096 |
+
+single 会造成较长的游戏刻，不提供事务原子性。两种模式都可能因中断、权限变化、材料不足或世界变化而留下部分结果。取消不会自动删除已完成部分。使用以下放置语义：
+
+- keep 使用 Numen 指令权限，只向空气放置，沿用 setblock keep，不扣材料。resume 跳过与草稿完全相同的位置，仅补空格。
+- append 和 fill 使用 Numen 放置授权及 LittleTiles 原生动作。append 有碰撞则拒绝；fill 裁剪已占部分。生存模式受材料限制。遇到复杂结构、变形块或非默认状态时停止。不要在玩家或生物所在处施工。
+
+## 性能与限制
+
+后台线程池按 CPU 使用率、JVM 堆余量和服务器平均刻耗时调整并行度。公式、按格分区、几何合并、草稿编辑、文件读写及四视图渲染使用后台工作线程。对有可靠距离界的单一实体做八叉细分，其他规则逐点计算。注册表、世界快照、授权、原生动作和回读由服务器线程处理。
+
+输出网格上限 64，每轴最多 1024 格，包围盒最多 65536 格和 2^29 个采样点。每份设计最多 128 条规则、16384 个规则字符、262144 个合并盒，每格最多 1024 个盒。公式计划另有内存预算。超限时拆成独立草稿。低精度规则改变采样位置，不能减少最高网格的全部遍历开销。
+
+## 从源码构建
+
+需要 PowerShell 7 和 JDK 21 或更新版本。目标字节码为 Java 21。构建不下载游戏或第三方模组。可将上述模组、已映射的 Minecraft 客户端、NeoForge 客户端及 universal JAR 和对应运行依赖放在同一依赖目录。Numen 内嵌的 Minecraft 插件由脚本提取。
+
+```powershell
+./build.ps1 -DependencyDir ./libs
+```
+
+也可以通过环境变量 MINECRAFT_INSTANCE、MINECRAFT_LIBRARIES、MINECRAFT_PROFILE 提供实例目录、Maven 布局的游戏依赖根目录和版本 JSON 文件，再运行 `./build.ps1`。对应参数为 -Instance、-Libraries、-Profile。加 -Install 将 JAR 复制到指定实例并在缺失时安装默认配置。升级时保留用户配置，旧版 0.1.0 JAR 备份到构建输出目录。
+
+测试覆盖 Numen API 注册与技能、串并行结果一致性、几何合并、精度转换、提交预算、蓝图往返、预览图及篡改拒绝。完整游戏的指令权限、材料消耗、粒子、撤销和世界写入需要集成测试。公开发布时只打包源码或生成的桥接 JAR。不要上传整个运行目录或 build 目录。
+
+上游参考 [Numen](https://github.com/Dwinovo/minecraft-numen) 和 [LittleTiles](https://github.com/CreativeMD/LittleTiles/tree/1.21)。

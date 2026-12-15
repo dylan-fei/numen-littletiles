@@ -80,7 +80,7 @@ public class BridgeTest {
         skill.deliver(a,"ext-2#1",messages::add);
         assert messages.size()==3 && messages.stream().allMatch(guide::contains);
         String body = messages.getFirst();
-        assert body.startsWith("# LittleTiles") && body.contains("f.preview") && body.contains("f.build");
+        assert body.startsWith("# LittleTiles") && body.contains("f.preview") && body.contains("workspace.commit");
         var parts = java.util.regex.Pattern.compile("\"([^\"]+)\"").matcher(body);
         StringBuilder example = new StringBuilder();
         while (parts.find()) example.append(parts.group(1));
@@ -95,5 +95,6 @@ public class BridgeTest {
         assert ApiSearch.search("select:littletiles.formula.build",5,null).contains("littletiles.formula.build");
         assert sample(32,"gold_block=abs(y)<0.035 && abs(sqrt(x^2+z^2)-0.33)<0.1;warped_planks=(sqrt(x^2+z^2)-0.33)^2+y^2<0.1^2").boxes()>0;
         functions.forEach(f->System.out.println(ApiDocs.usage(f)));
+        StudioTest.run();
     }
 }
