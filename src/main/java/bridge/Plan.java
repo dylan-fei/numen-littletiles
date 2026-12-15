@@ -42,6 +42,12 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         int voxels() { return voxels; }
         int boxes() { return boxes; }
         int commandLength() { return commandLength; }
+        String preparedCommand() {
+            String s=command;
+            if(s==null) throw new IllegalStateException("Command window not ready");
+            return s;
+        }
+        void discardCommand() { command=null; }
         String command() {
             String s = command;
             if (s != null) return s;

@@ -48,6 +48,8 @@ final class Construction implements Task {
     private final GatedAct gate;
     private final boolean undo,preview;
     private final List<Site.Change> changes=new ArrayList<>();
+    private Resources reservation;
+    private Resources.Commands commands=new Resources.Commands();
     private Workers.Batch batch;
     private ProjectFiles projects;
     private ProjectFiles.Builder builder;
@@ -107,7 +109,7 @@ final class Construction implements Task {
         }
         if(order.project) {
             if(order.mode.equals("stage")||order.mode.equals("assemble")) {
-                builder=projects.new Builder();
+                builder=projects.new Builder(reservation.width);
                 phase="rendering";
                 opening=order.mode.equals("stage")?builder.stage(order.spec):builder.assemble(order.id);
             } else opening=Workers.async(()->Studio.io(()->projects.open(order.id)));
@@ -155,6 +157,16 @@ final class Construction implements Task {
                 ACTIVE.put(player,this);
                 if(!order.settings.isDone()) return TaskState.RUNNING;
                 limits=order.settings.getNow(null);
+                if(!order.mode.equals("list")) {
+                    int plans=order.edit instanceof Workspace.Edit?3:order.edit instanceof Workspace.Transform?2:1;
+                    reservation=Resources.reserve(player.getUUID(),limits,order.project&&order.mode.equals("stage"),plans);
+                    if(reservation==null) {
+                        if(order.mode.equals("inspect")||preview)
+                            throw new IllegalStateException("Geometry budget busy. Retry after the current task.");
+                        phase="waiting for memory";
+                        return TaskState.RUNNING;
+                    }
+                }
                 studio=new Studio(FMLPaths.GAMEDIR.get(),owner,player.getUUID(),dimension,limits);
                 if(order.spec!=null && !limits.grids(Bridge.availableGrids()).contains(order.spec.grid()))
                     throw new IllegalArgumentException("Grid unavailable. Check formula.limits()");
@@ -224,6 +236,7 @@ final class Construction implements Task {
                 if(before==null || (order.mode.equals("keep") && before!=Volumes.Snapshot.AIR))
                     throw new IllegalStateException("Unavailable "+pos);
                 boolean command=order.mode.equals("keep")||order.mode.equals("resume");
+                if(command && cell.commandLength()>30000) throw new IllegalArgumentException("Long command. Use native append.");
                 if(before==Volumes.Snapshot.AIR) {
                     var change=new Site.Change(cell,before,command);
                     if(clipping.isEmpty()) changes.add(change);
@@ -240,27 +253,33 @@ final class Construction implements Task {
             }
             if(preview) return success(player,blocked);
             int budget=options.allowance(changes.size(),ms);
-            phase="permissions";
-            for(int n=0;authorized<changes.size();n++) {
-                if(n>0&&(n>=128||System.nanoTime()>=deadline)) return TaskState.RUNNING;
-                var change=changes.get(authorized);
-                verify(change);
-                for(var permit:gate.permitAll(Site.actions(player,change,undo))) {
-                    switch(permit.state()) {
-                        case REFUSED -> throw new IllegalStateException(permit.refusal());
-                        case WAITING -> { return TaskState.RUNNING; }
-                        case ALLOWED -> {}
-                    }
-                }
-                authorized++;
+            if(!options.single()) budget=Math.min(budget,limits.commandWindow);
+            int count=Math.min(budget,changes.size()-placed);
+            if(count>0&&!undo&&changes.get(placed).command()) {
+                phase="preparing commands";
+                if(!commands.ready(changes,placed,count,limits.commandWindow)) return TaskState.RUNNING;
             }
-            phase="placing";
-            if(options.single()) for(var change:changes) verify(change);
+            // Keep the same consent scope and action list across a WAITING response.
+            // Single mode must authorize the entire operation before the first write.
+            phase="permissions";
+            if(options.single() && count>0) {
+                var actions=new ArrayList<com.dwinovo.numen.api.permission.Action>();
+                for(var c:changes) { verify(c); actions.addAll(Site.actions(player,c,undo)); }
+                if(!allowed(actions)) return TaskState.RUNNING;
+                authorized=changes.size();
+            }
             for(int n=0;placed<changes.size()&&n<budget;n++) {
                 if(!options.single()&&n>0&&System.nanoTime()>=deadline) break;
                 var c=changes.get(placed);
                 verify(c);
+                if(!options.single()) {
+                    phase="permissions";
+                    if(!allowed(Site.actions(player,c,undo))) return TaskState.RUNNING;
+                    authorized=placed+1;
+                }
+                phase="placing";
                 Site.apply(player,c,undo);
+                c.cell().discardCommand();
                 placed++;
                 if(order.project) HISTORY.remove(player);
                 else if(undo) history.changes.removeFirst();
@@ -277,6 +296,7 @@ final class Construction implements Task {
             placed=0;
             if(options.single()||++part==index.ids().size()) return projectSuccess(player);
             changes.clear();
+            commands=new Resources.Commands();
             scanned=authorized=stored=0;
             draft=null;
             String id=index.ids().get(part);
@@ -295,6 +315,17 @@ final class Construction implements Task {
         result=TaskResult.ok("LittleTiles project "+index.id()+" changed="+previous,index.report(studio,previous));
         return finish(p,TaskState.SUCCESS);
     }
+    private boolean allowed(List<com.dwinovo.numen.api.permission.Action> actions) {
+        boolean waiting=false;
+        for(var permit:gate.permitAll(actions)) {
+            switch(permit.state()) {
+                case REFUSED -> throw new IllegalStateException(permit.refusal());
+                case WAITING -> waiting=true;
+                case ALLOWED -> {}
+            }
+        }
+        return !waiting;
+    }
     private void verify(Site.Change c) {
         if(!c.before().equals(Site.read(level,c.pos(),limits))) throw new IllegalStateException("World changed at "+c.pos());
     }
@@ -309,6 +340,7 @@ final class Construction implements Task {
     }
     private TaskState finish(NumenPlayer player,TaskState state) {
         ACTIVE.remove(player,this);
+        if(reservation!=null) reservation.close();
         if(batch!=null) batch.cancel();
         if(builder!=null) builder.cancel();
         return state;

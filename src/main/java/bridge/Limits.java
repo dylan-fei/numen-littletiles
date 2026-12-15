@@ -9,6 +9,8 @@ final class Limits {
     static final Limits DEFAULT=new Limits(new Properties());
     final int axis,blocks,grid,rules,materials,chars,tokens,boxes,perCell,existing,parts,workers;
     final long samples,memory,modelBytes,importBytes;
+    final long globalMemory,agentMemory;
+    final int concurrentParts,commandWindow;
     final Studio.Options options;
 
     static Limits read(Path path) throws IOException {
@@ -31,6 +33,10 @@ final class Limits {
         parts=value(p,"maxProjectParts",0,0,Integer.MAX_VALUE);
         workers=value(p,"maxWorkers",12,1,64);
         memory=Math.min((long)value(p,"maxPlanMiB",64,1,4096)<<20,Runtime.getRuntime().maxMemory()/16);
+        globalMemory=Math.min((long)value(p,"globalMemoryMiB",1024,64,16384)<<20,Runtime.getRuntime().maxMemory()/2);
+        agentMemory=Math.min(globalMemory,(long)value(p,"agentMemoryMiB",384,64,16384)<<20);
+        concurrentParts=value(p,"maxConcurrentParts",3,1,16);
+        commandWindow=value(p,"commandWindow",32,1,256);
         modelBytes=(long)value(p,"maxModelMiB",64,1,2048)<<20;
         importBytes=(long)value(p,"maxImportMiB",16,1,256)<<20;
         options=Studio.Options.parse(p);
@@ -61,6 +67,8 @@ final class Limits {
             " maxBoxes="+boxes+" maxBoxesPerBlock="+Math.min(boxes,perCell)+" maxExistingBoxes="+existing+
             " maxWorkers="+workers+" 当前线程预算="+Workers.parallelism()+" 计划预算字节="+memory+
             " maxModelMiB="+(modelBytes>>20)+" maxImportMiB="+(importBytes>>20)+
+            " globalMemoryMiB="+(globalMemory>>20)+" agentMemoryMiB="+(agentMemory>>20)+
+            " maxConcurrentParts="+concurrentParts+" commandWindow="+commandWindow+
             " maxProjectParts="+(parts==0?"不限制":parts)+" writeMode="+(options.single()?"single":"batched")+
             " singleMaxBlocks="+options.singleLimit()+" blocksPerTick="+options.batch()+" microsPerTick="+options.micros()+
             "。实际还受几何复杂度、可用资源和游戏权限限制。大模型用 littletiles.project.stage。";

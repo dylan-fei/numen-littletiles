@@ -39,6 +39,9 @@ final class Workers {
         return Math.max(1,Math.min(Math.min(capacity,tick),Math.min(memory,available)));
     }
 
+    static int pipelineWidth(Limits limits) {
+        return mspt>=45 ? 1 : Math.min(limits.workers,Math.min(limits.concurrentParts,Math.max(1,parallelism())));
+    }
     private static synchronized void adapt() {
         long now=System.nanoTime();
         if (now-nextPoll<0 && nextPoll!=0) return;

@@ -39,7 +39,7 @@ x、y、z 是相对整个包围盒中心的微格中心坐标，Y 向上。r 为
 
 需要分区时使用 `littletiles.project.stage(X,Y,Z,W,H,D,grid,rules)`，参数与 workspace.stage 一致。公式始终使用整个项目的中心，不用手动平移。可用 project.assemble('草稿编号一,草稿编号二') 按已有世界坐标组装包围盒互不相交的草稿。使用 project.list() 找回编号，project.inspect(id) 查看整体范围和图片文件夹。项目的四张 PNG 需在提交前核对。项目编号与草稿编号分开使用。
 
-确认选址、尺寸、授权和预览后，单独执行 `print(littletiles.project.commit(id,'keep'))`。分批模式逐区处理，保持施工区加载，失败后核查再用 resume 续建。singleMaxBlocks 对整个项目生效。项目不支持整项撤销。用 workspace.control('status') 查进度。分区能缓解体积、采样、合并盒总数和内存超限；规则条数、材质种类和单格复杂度超限需简化公式或拆成独立草稿。
+确认选址、尺寸、授权和预览后，单独执行 `print(littletiles.project.commit(id,'keep'))`。分批模式逐区处理，保持施工区加载，失败后核查再用 resume 续建。singleMaxBlocks 对整个项目生效。项目不支持整项撤销。用 workspace.control('status') 查进度。waiting for memory 表示正在等待共享预算，避免重复提交。分批模式写入前逐格复核权限，拒绝后先核实现场。旧草稿首次读取可能需要重建预览和蓝图。分区能缓解体积、采样、合并盒总数和内存超限；规则条数、材质种类和单格复杂度超限需简化公式或拆成独立草稿。
 
 combine(左编号,右编号,操作) 按世界坐标组合。union 保留左侧重叠材质，append 拒绝重叠，overwrite 优先右侧，subtract 挖空，intersect 保留交集，replace 只替换交集材质。transform(编号,X,Y,Z,操作) 指定新最小角，操作可用 move、right、left、mirror_x、mirror_z。它们只产生新草稿。blueprint(文件名,X,Y,Z) 读取工作区 imports 目录中的普通 LittleGroup .snbt。
 

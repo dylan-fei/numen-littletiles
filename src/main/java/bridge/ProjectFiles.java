@@ -41,7 +41,6 @@ final class ProjectFiles {
         Path dir=root.resolve(id);
         String text=Files.readString(dir.resolve("manifest.txt"));
         if(!Studio.hash(text).startsWith(id)) throw new IOException("Project manifest changed");
-        for(String view:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(view+".png"))) throw new IOException("Missing render");
         String[] lines=text.split("\n");
         if(lines.length<2 || !lines[0].equals("LT-PROJECT-1")) throw new IOException("Bad manifest");
         long[] m=Arrays.stream(lines[1].split(" ")).mapToLong(Long::parseLong).toArray();
@@ -50,6 +49,7 @@ final class ProjectFiles {
             Math.toIntExact(m[3]),Math.toIntExact(m[4]),Math.toIntExact(m[5]),Math.toIntExact(m[6]),"project");
         var ids=List.copyOf(Arrays.asList(lines).subList(2,lines.length));
         if(ids.stream().anyMatch(v->!valid(v))) throw new IOException("Invalid part ID");
+        Studio.repairProject(dir,s,ids,parts,m[7],m[9]);
         return new Index(id,dir,s,ids,m[7],m[8],m[9]);
     }
 
@@ -106,12 +106,18 @@ final class ProjectFiles {
     }
 
     final class Builder {
-        private final Deque<Plan.Spec> pending=new ArrayDeque<>();
+        private record Slot(Plan.Spec spec, CompletableFuture<Studio.Draft> work) {}
+        private final Deque<Slot> pending=new ArrayDeque<>();
+        private final Set<Workers.Batch> active=ConcurrentHashMap.newKeySet();
+        private final int width;
+        private int occupied;
+        Builder() { this(limits.concurrentParts); }
+        Builder(int width) { this.width=width; }
         private final List<String> ids=new ArrayList<>();
         final Set<String> materials=new LinkedHashSet<>();
         private final CompletableFuture<Index> result=new CompletableFuture<>();
         private Plan.Spec whole;
-        private volatile Workers.Batch active;
+
         volatile boolean paused,cancelled;
         volatile int finished;
         private long blocks,voxels,boxes;
@@ -119,13 +125,11 @@ final class ProjectFiles {
 
         void cancel() {
             cancelled=true;
-            var b=active;
-            if(b!=null) b.cancel();
+            active.forEach(Workers.Batch::cancel);
         }
         void pause(boolean value) {
             paused=value;
-            var b=active;
-            if(b!=null) b.paused=value;
+            active.forEach(b->b.paused=value);
         }
         private void check() { if(cancelled) throw new CancellationException(); }
         private void init() {
@@ -133,41 +137,59 @@ final class ProjectFiles {
             for(int i=0;i<4;i++) frames[i]=new Preview(whole,i);
         }
         CompletableFuture<Index> stage(Plan.Spec spec) {
-            whole=spec; pending.push(spec);
+            whole=spec; pending.push(new Slot(spec,null));
+            result.whenComplete((v,e)->{if(e!=null) cancel();});
             next();
             return result;
         }
+        private CompletableFuture<Studio.Draft> launch(Plan.Spec s) {
+            var batch=new Workers.Batch(s,whole,limits);
+            active.add(batch);
+            batch.paused=paused;
+            if(cancelled) batch.cancel();
+            return batch.future.whenComplete((v,e)->active.remove(batch)).thenCompose(plan->{
+                check();
+                if(plan.cells().isEmpty()) return CompletableFuture.completedFuture(null);
+                return parts.save(s,plan);
+            });
+        }
+
+        // Only this producer advances the deque. A failed oversized head is replaced by
+        // its children ahead of already-running siblings. Rendering stays in manifest order.
+        private Slot prepareHead() {
+            check();
+            if(frames==null) { whole.bounds(limits); init(); }
+            int capacity=Math.min(width,Workers.pipelineWidth(limits));
+            var staged=new ArrayList<Slot>();
+            while(!pending.isEmpty() && (staged.isEmpty() || occupied<capacity)) {
+                check();
+                var item=pending.pop();
+                if(item.work!=null) { staged.add(item); continue; }
+                try { item.spec.check(limits); }
+                catch(Limits.PartitionFull full) { split(item.spec,full); continue; }
+                staged.add(new Slot(item.spec,launch(item.spec)));
+                occupied++;
+            }
+            for(int i=staged.size()-1;i>0;i--) pending.push(staged.get(i));
+            return staged.isEmpty()?null:staged.getFirst();
+        }
+
         private void next() {
             if(paused&&!cancelled) {
                 CompletableFuture.delayedExecutor(100,TimeUnit.MILLISECONDS).execute(this::next);
                 return;
             }
-            Workers.async(()->{
-                check();
-                if(frames==null) { whole.bounds(limits); init(); }
-                while(!pending.isEmpty()) {
-                    var s=pending.pop();
-                    try { s.check(limits); return s; }
-                    catch(Limits.PartitionFull full) { split(s,full); }
-                }
-                return (Plan.Spec)null;
-            }).whenComplete((s,error)->{
+            Workers.async(this::prepareHead).whenComplete((head,error)->{
                 if(error!=null) { result.completeExceptionally(error); return; }
-                if(s==null) { finish(); return; }
-                active=new Workers.Batch(s,whole,limits);
-                if(cancelled) active.cancel();
-                active.paused=paused;
-                active.future.thenCompose(plan->{
-                    check();
-                    if(plan.cells().isEmpty()) return CompletableFuture.<Studio.Draft>completedFuture(null);
-                    return parts.save(s,plan);
-                }).thenCompose(this::include).whenComplete((unused,err)->{
+                if(head==null) { finish(); return; }
+                head.work.thenCompose(this::include).whenComplete((unused,err)->{
                     try {
+                        occupied--;
                         check();
                         if(err!=null) {
                             Throwable why=err;
                             while(why instanceof CompletionException) why=why.getCause();
-                            if(why instanceof Limits.PartitionFull full) split(s,full);
+                            if(why instanceof Limits.PartitionFull full) split(head.spec,full);
                             else { result.completeExceptionally(why); return; }
                         }
                         next();
@@ -178,7 +200,7 @@ final class ProjectFiles {
         private void split(Plan.Spec s,Limits.PartitionFull reason) {
             if(s.sx()==1&&s.sy()==1&&s.sz()==1) throw reason;
             var children=bisect(s);
-            pending.push(children[1]); pending.push(children[0]);
+            pending.push(new Slot(children[1],null)); pending.push(new Slot(children[0],null));
         }
 
         CompletableFuture<Index> assemble(String input) {
@@ -238,9 +260,10 @@ final class ProjectFiles {
                         check();
                         frames[i].finish(whole,dir.resolve(Preview.ListHolder.VIEWS[i]+".png"),i,blocks,boxes);
                     }
+                    Studio.sealPreviews(dir,true);
                     Files.move(dir,target,StandardCopyOption.ATOMIC_MOVE);
                 }
-                frames=null; active=null;
+                frames=null;
                 return open(id);
             }));
         }

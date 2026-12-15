@@ -27,18 +27,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Server-thread boundary. The worker pool never receives a Level or a player. */
 final class Site {
-    private static final Map<String,BlockState> MATERIALS=new ConcurrentHashMap<>();
     private static final Map<Block,String> BLOCK_IDS=new ConcurrentHashMap<>();
     record Change(Plan.Cell cell,Volumes.Snapshot before,boolean command) {
         BlockPos pos() { return new BlockPos(cell.x(),cell.y(),cell.z()); }
     }
     static BlockState material(String id) {
-        var cached=MATERIALS.get(id);
-        if(cached!=null) return cached;
         var state=BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(id))
             .orElseThrow(()->new IllegalArgumentException("Unknown material "+id)).defaultBlockState();
         if(state.isAir() || !LittleAction.isBlockValid(state)) throw new IllegalArgumentException("Invalid LittleTiles material "+id);
-        MATERIALS.put(id,state);
         return state;
     }
 
@@ -68,11 +64,12 @@ final class Site {
     }
 
     private static String command(Change c,boolean undo) {
-        if(!undo) return c.cell.command();
+        if(!undo) return c.cell.preparedCommand();
         return "setblock "+c.cell.x()+" "+c.cell.y()+" "+c.cell.z()+" minecraft:air";
     }
     static List<Action> actions(NumenPlayer player,Change change,boolean undo) {
         if(change.command) {
+            if(!undo) for(String id:change.cell.parts().keySet()) material(id);
             if(!undo && change.cell.commandLength()>30000) throw new IllegalArgumentException("Long command. Use native append.");
             String probe=undo ? command(change,true)
                 : "setblock "+change.cell.x()+" "+change.cell.y()+" "+change.cell.z()+" littletiles:tiles keep";

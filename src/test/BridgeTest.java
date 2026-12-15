@@ -105,6 +105,8 @@ public class BridgeTest {
         assert sample(32,"gold_block=abs(y)<0.035 && abs(sqrt(x^2+z^2)-0.33)<0.1;warped_planks=(sqrt(x^2+z^2)-0.33)^2+y^2<0.1^2").boxes()>0;
         functions.forEach(f->System.out.println(ApiDocs.usage(f)));
         StudioTest.run();
+        RepairTest.run();
+        SchedulingTest.run();
         ProjectTest.run();
     }
 }

@@ -74,6 +74,74 @@ final class Studio {
         Files.writeString(index,id);
         Files.move(index,root.resolve(signature(spec)+".ref"),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
     }
+    // Derived assets may be repaired only after the model or project manifest was verified.
+    // A cache from before hashes were introduced is rebuilt once, never blindly trusted.
+    private static final String CHECKSUMS="previews.sha256";
+    private static String asset(int index) {
+        return index==4?"blueprint.snbt":Preview.ListHolder.VIEWS[index]+".png";
+    }
+    private static String digest(Path path) throws IOException {
+        MessageDigest sha=sha();
+        try(var in=new DigestInputStream(new BufferedInputStream(Files.newInputStream(path),65536),sha)) {
+            in.transferTo(OutputStream.nullOutputStream());
+        }
+        return HexFormat.of().formatHex(sha.digest());
+    }
+    @FunctionalInterface private interface WriteFile { void write(Path path) throws IOException; }
+    private static void replaceAsset(Path dest,WriteFile writer) throws IOException {
+        Path temp=Files.createTempFile(dest.getParent(),".repair-",".tmp");
+        try {
+            writer.write(temp);
+            Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+    static void sealPreviews(Path dir,boolean project) throws IOException {
+        var hashes=new StringBuilder();
+        for(int i=0;i<(project?4:5);i++) hashes.append(digest(dir.resolve(asset(i)))).append('\n');
+        replaceAsset(dir.resolve(CHECKSUMS),temp->Files.writeString(temp,hashes));
+    }
+    private static BitSet damaged(Path dir,boolean project) throws IOException {
+        Path manifest=dir.resolve(CHECKSUMS);
+        String[] hashes=Files.isRegularFile(manifest,LinkOption.NOFOLLOW_LINKS) && Files.size(manifest)<=512
+            ? new String(Files.readAllBytes(manifest),java.nio.charset.StandardCharsets.US_ASCII).split("\n")
+            : new String[0];
+        var missing=new BitSet();
+        for(int i=0;i<(project?4:5);i++) {
+            Path file=dir.resolve(asset(i));
+            if(i>=hashes.length || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)
+                || Files.size(file)==0 || !hashes[i].equals(digest(file))) missing.set(i);
+        }
+        return missing;
+    }
+    private static void repairDraft(Path dir,Plan.Spec spec,Plan plan) throws IOException {
+        BitSet bad=damaged(dir,false);
+        if(bad.isEmpty()) return;
+        for(int i=bad.nextSetBit(0);i>=0;i=bad.nextSetBit(i+1)) {
+            int view=i;
+            replaceAsset(dir.resolve(asset(i)),temp->{
+                if(view==4) Blueprint.write(temp,spec,plan);
+                else Preview.render(spec,plan,temp,view);
+            });
+        }
+        sealPreviews(dir,false);
+    }
+    static void repairProject(Path dir,Plan.Spec spec,List<String> ids,Studio parts,long blocks,long boxes) throws IOException {
+        BitSet bad=damaged(dir,true);
+        if(bad.isEmpty()) return;
+        var views=new LinkedHashMap<Integer,Preview>();
+        for(int i=bad.nextSetBit(0);i>=0;i=bad.nextSetBit(i+1)) views.put(i,new Preview(spec,i));
+        for(var id:ids) {
+            Plan plan=parts.load(id).plan();
+            for(var frame:views.values()) frame.include(plan);
+        }
+        for(var entry:views.entrySet()) {
+            int v=entry.getKey();
+            replaceAsset(dir.resolve(asset(v)),temp->entry.getValue().finish(spec,temp,v,blocks,boxes));
+        }
+        sealPreviews(dir,true);
+    }
     CompletableFuture<Draft> save(Plan.Spec s,Plan plan) {
         return Workers.async(()->io(()->{
             s.check(limits);
@@ -113,7 +181,10 @@ final class Studio {
                 Files.delete(temp.resolve("model.bin")); Files.delete(temp);
                 verify(dest,id);
                 String info=part?"":summary(s,plan);
-                if(!part) writeRef(s,id);
+                if(!part) {
+                    repairDraft(dest,s,plan);
+                    writeRef(s,id);
+                }
                 return new Draft(id,s,plan,dest,info);
             }
             if(part) return new Draft(id,s,plan,temp,"");
@@ -140,6 +211,7 @@ final class Studio {
     }
     private Draft publish(Draft d) throws IOException {
         Path dest=folder(d.id);
+        if(!part) sealPreviews(d.dir,false);
         synchronized(Studio.class) {
             if (!Files.exists(dest)) Files.move(d.dir,dest,StandardCopyOption.ATOMIC_MOVE);
         }
@@ -148,8 +220,10 @@ final class Studio {
             if(!part) for(String v:Preview.ListHolder.VIEWS) Files.delete(d.dir.resolve(v+".png"));
             Files.delete(d.dir.resolve("model.bin")); if(!part) Files.delete(d.dir.resolve("design.txt"));
             if(!part) Files.delete(d.dir.resolve("blueprint.snbt"));
+            if(!part) Files.delete(d.dir.resolve(CHECKSUMS));
             Files.delete(d.dir);
             verify(dest,d.id);
+            if(!part) repairDraft(dest,d.spec,d.plan);
         }
         if(part) return new Draft(d.id,d.spec,d.plan,dest,"");
         writeRef(d.spec,d.id);
@@ -161,7 +235,6 @@ final class Studio {
         MessageDigest digest=sha();
         try(var in=new DigestInputStream(Files.newInputStream(model),digest)) { in.transferTo(OutputStream.nullOutputStream()); }
         if(!HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Draft changed. Render again.");
-        if(!part) for(String v:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(v+".png"))) throw new IOException("Missing preview");
     }
     Draft lookup(Plan.Spec spec) throws IOException {
         Path path=root.resolve(signature(spec)+".ref");
@@ -219,7 +292,6 @@ final class Studio {
     Draft load(String id) throws IOException {
         Path dir=folder(id);
         if (Files.size(dir.resolve("model.bin"))>limits.modelBytes) throw new IllegalArgumentException("maxModelMiB="+(limits.modelBytes>>20)+" exceeded");
-        if(!part) for (var v:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(v+".png"))) throw new IOException("Missing preview");
         var digest=sha();
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
             if (!in.readUTF().equals("LT-STUDIO-1") || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
@@ -261,6 +333,7 @@ final class Studio {
             }
             if(in.read()!=-1 || !HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Draft changed. Render again.");
             var plan=new Plan(List.copyOf(cells),voxels,count);
+            if(!part) repairDraft(dir,s,plan);
             return new Draft(id,s,plan,dir,part?"":summary(s,plan));
         }
     }

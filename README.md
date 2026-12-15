@@ -103,6 +103,19 @@ Copy the [annotated configuration](numen-littletiles.properties) to `config/nume
 
 A grid of 32 costs 32³ samples per block, giving a theoretical 16384 blocks per partition at the default sample limit. The effective grid list also depends on LittleTiles. The heap guard caps estimated plan memory at one sixteenth of the maximum JVM heap. Rule count, palette size and single-block complexity require changes to the formula when over budget. Available memory, storage, time and world boundaries still apply.
 
+## Scheduling in v0.4.0
+
+| Setting | Default | Effect |
+|---|---:|---|
+| globalMemoryMiB | 1024 | Shared admission budget for active geometry tasks, capped at half of the JVM maximum heap |
+| agentMemoryMiB | 384 | Per-companion share, capped by the shared budget |
+| maxConcurrentParts | 3 | Maximum concurrent partitions per formula project |
+| commandWindow | 32 | Lookahead in cells for batched setblock commands |
+
+Reservations estimate 32 MiB of overhead plus a plan budget per concurrent partition. Combining drafts reserves three plans. A busy scheduler queues new builds. A synchronous preview or inspection can return a busy error to avoid blocking the job it interrupted. Heap use by other mods and retained history is outside this estimate. High tick times reduce new partition concurrency. Part IDs and rendering follow the same deterministic order even when a part splits again.
+
+Preview and blueprint checksums are saved in previews.sha256. Opening an older draft rebuilds its derived assets once. Damaged images or blueprints are regenerated from verified geometry. Corrupt geometry is rejected. Back up workspaces before upgrading.
+
 ## Placement and performance
 
 - keep uses Numen command permissions and setblock keep on air without consuming inventory. resume skips identical cells and fills empty cells.
@@ -110,9 +123,9 @@ A grid of 32 costs 32³ samples per block, giving a theoretical 16384 blocks per
 - Neither write mode provides transactional rollback. Single mode can cause a long tick. Batched writes slow down as tick duration rises.
 - Background workers handle sampling, merging, draft edits, persistence and rendering. Worker counts adapt to CPU load, heap headroom and tick time.
 - Formula evaluation applies constant folding and conservative 3-valued spatial pruning (octree subdivision with leaf flat loops) across solids, `move`/`turn`/`mirror` transforms, CSG logic (`&&`, `||`, `!`), axis/radius comparisons and shape bounding boxes. Rules with coarser `@grid` evaluate at their own grid resolution and rescale merged boxes instead of re-evaluating every fine microcell.
-- Geometry merging, edits and volume clipping use reusable compact `short[]` voxel buffers. `setblock` command strings are built lazily on demand, `blueprint.snbt` streams directly to disk in parallel with direct pixel-buffer four-view PNG rendering, and content-addressed cache hits skip redundant re-renders.
+- Geometry merging, edits and volume clipping use reusable compact `short[]` voxel buffers. Background workers prepare bounded windows of full `setblock` commands, `blueprint.snbt` streams directly to disk in parallel with direct pixel-buffer four-view PNG rendering, and content-addressed cache hits skip redundant re-renders.
 - `workspace.combine` reuses or rescales non-overlapping cells without voxel unpacking, and batched `project.commit` preflight streams part validation without loading every partition into memory.
-- World access, game registries, permissions and block updates remain on the server thread, using cached block/material lookups, lightweight `/setblock` permission probes for `keep` and `microsPerTick`-bounded checking and authorization passes.
+- World access, game registries, permissions and block updates remain on the server thread, using cached block IDs, live material validation, lightweight `/setblock` permission probes for `keep` and a soft tick budget. Batched placement checks permissions immediately before each write. Single mode prepares all commands and authorizes the entire set before writing. A refusal can leave earlier batches in place.
 
 ## Build and test
 

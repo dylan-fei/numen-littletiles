@@ -128,7 +128,7 @@ final class Expression {
             return new Constant(v);
         }
         int start = pos;
-        while (pos < source.length() && Character.isLetter(source.charAt(pos))) pos++;
+        while (pos < source.length() && Character.isLetterOrDigit(source.charAt(pos))) pos++;
         String name = source.substring(start, pos);
         return switch (name) {
             case "x" -> new Axis(0, false);
@@ -173,7 +173,11 @@ final class Expression {
     }
 
     private static Node apply(DoubleUnaryOperator op, Node a) {
-        if (a instanceof Constant c) return new Constant(finite(op.applyAsDouble(c.value)));
+        if (a instanceof Constant c) {
+            double value=op.applyAsDouble(c.value);
+            // Invalid arithmetic is an evaluation error only if this branch is reached.
+            if (Double.isFinite(value)) return new Constant(value);
+        }
         return (x,y,z) -> finite(op.applyAsDouble(a.at(x,y,z)));
     }
 
@@ -308,7 +312,10 @@ final class Expression {
             case "!=" -> (u,v) -> u!=v ? 1 : 0;
             default -> throw error("Unknown function " + op);
         };
-        if (a instanceof Constant ca && b instanceof Constant cb) return new Constant(finite(fn.applyAsDouble(ca.value, cb.value)));
+        if (a instanceof Constant ca && b instanceof Constant cb) {
+            double value=fn.applyAsDouble(ca.value, cb.value);
+            if (Double.isFinite(value)) return new Constant(value);
+        }
         if (cmp) return (x,y,z) -> fn.applyAsDouble(a.at(x,y,z), b.at(x,y,z));
         return (x,y,z) -> finite(fn.applyAsDouble(a.at(x,y,z), b.at(x,y,z)));
     }
