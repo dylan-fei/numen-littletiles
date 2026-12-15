@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import net.neoforged.fml.loading.FMLPaths;
 import java.util.function.Consumer;
 
 /** Share one bundled document between the skill library, API guide and Lua receipts. */
@@ -40,9 +42,27 @@ final class BuildingSkill {
         api.registerEventType(EVENT, false);
     }
 
-    void deliver(ServerCall call) {
-        deliver(call.companion(), call.callId(), text ->
-            api.emit(call.her(), EVENT, java.util.Map.of("skill", NAME), text, false));
+    static String problem(Throwable cause) {
+        while(cause instanceof java.util.concurrent.CompletionException && cause.getCause()!=null) cause=cause.getCause();
+        return cause instanceof IllegalArgumentException ? cause.getMessage() : "Cannot load numen-littletiles.properties";
+    }
+
+    CompletableFuture<Limits> deliver(ServerCall call) {
+        var player=call.her();
+        var server=player.serverLevel().getServer();
+        var path=FMLPaths.CONFIGDIR.get().resolve("numen-littletiles.properties");
+        var read=Workers.async(()->Studio.io(()->{
+            var config=Limits.read(path);
+            Workers.configure(config.workers);
+            return config;
+        }));
+        read.whenCompleteAsync((limits,error)->{
+            if(player.isRemoved() || Bridge.skill!=this) return;
+            String status=error==null?limits.describe(Bridge.availableGrids()):problem(error);
+            deliver(call.companion(),call.callId(),text->
+                api.emit(player,EVENT,java.util.Map.of("skill",NAME),status+"\n"+text,false));
+        },server);
+        return read;
     }
 
     // Numen 0.1.5 numbers SDK calls as programId#sequence.

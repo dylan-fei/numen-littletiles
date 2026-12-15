@@ -20,6 +20,7 @@ public final class Bridge {
         NumenPlugins.register("littletiles", api -> {
             skill = new BuildingSkill(api, root);
             api.taskRunner(Construction.Order.class, Construction::new);
+            api.api("project","Automatically partition large designs. Review unified renders before committing.",Projects.class);
             api.api("workspace","Persistent, rendered LittleTiles drafts and explicit world commits.",Workspace.class);
             api.api("formula", "Build multi-material LittleTiles solids. See select:littletiles for the building skill.", Bridge.class);
         });
@@ -32,16 +33,35 @@ public final class Bridge {
                           @Doc("Microcells per block edge") int grid,
                           @Doc("Ordered material=condition rules, e.g. gold_block=r<0.2;glass=r<0.48") String rules) {}
 
-    public record Report(@Doc("Nonempty blocks") int blocks, @Doc("Filled samples") int voxels,
-                         @Doc("Merged cuboids") int boxes, @Doc("Unavailable targets, -1 if not checked") int blocked,
-                         @Doc("Number placed") int placed, @Doc("Immutable draft ID") String id,
+    public record Report(@Doc("Nonempty blocks") long blocks, @Doc("Filled samples") long voxels,
+                         @Doc("Merged cuboids") long boxes, @Doc("Unavailable targets, -1 if not checked") int blocked,
+                         @Doc("Number placed") long placed, @Doc("Immutable draft ID") String id,
                          @Doc("Folder with front.png, back.png, top.png and elevation.png") String folder,
                          @Doc("Summary or progress") String details) {}
 
     @Fn("List grid resolutions enabled by LittleTiles and supported by the bridge.")
-    public static List<Integer> grids(ServerCall call) {
-        skill.deliver(call);
-        return availableGrids();
+    public static Pending<List<Integer>> grids(ServerCall call) {
+        return query(call,l->l.grids(availableGrids()));
+    }
+
+    @Fn("Read current configuration, effective block caps by grid, per-part limits and commit settings.")
+    public static Pending<String> limits(ServerCall call) {
+        return query(call,l->l.describe(availableGrids()));
+    }
+
+    private static <T> Pending<T> query(ServerCall call,java.util.function.Function<Limits,T> fn) {
+        Pending<T> response=Pending.create();
+        var server=call.her().serverLevel().getServer();
+        skill.deliver(call).whenCompleteAsync((l,error)->{
+            try {
+                if(error!=null) response.fail(invalid(BuildingSkill.problem(error)));
+                else response.complete(fn.apply(l));
+            } catch(IllegalStateException interrupted) {
+                // A stopped Numen program may already have settled this Pending.
+                if(!String.valueOf(interrupted.getMessage()).contains("Pending")) throw interrupted;
+            }
+        },server);
+        return response;
     }
 
     static List<Integer> availableGrids() {

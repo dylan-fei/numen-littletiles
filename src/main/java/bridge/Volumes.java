@@ -13,10 +13,10 @@ final class Volumes {
         for(int y=b.y()*d;y<b.v()*d;y++) for(int z=b.z()*d;z<b.w()*d;z++)
             Arrays.fill(field,(y*g+z)*g+b.x()*d,(y*g+z)*g+b.u()*d,id);
     }
-    static Plan.Cell resolve(Plan.Cell desired,Snapshot current,String mode) {
+    static Plan.Cell resolve(Plan.Cell desired,Snapshot current,String mode,Limits limits) {
         if(current==Snapshot.AIR) return desired;
         int g=Math.max(desired.grid(),current.grid);
-        if(g>64 || Integer.bitCount(g)!=1) throw new IllegalArgumentException("Unsupported existing grid");
+        if(g>limits.grid || Integer.bitCount(g)!=1) throw new IllegalArgumentException("Unsupported existing grid");
         String[] wanted=new String[g*g*g];
         desired.parts().forEach((id,boxes)->boxes.forEach(b->paint(wanted,g,desired.grid(),b,id)));
         if(mode.equals("resume")) {
@@ -29,7 +29,7 @@ final class Volumes {
             return null;
         }
         for(var entry:current.tiles) paint(wanted,g,current.grid,entry.box,null);
-        var out=Plan.cell(desired.x(),desired.y(),desired.z(),g,Plan.merge(wanted,g));
+        var out=Plan.cell(desired.x(),desired.y(),desired.z(),g,Plan.merge(wanted,g,limits));
         if(mode.equals("append")) {
             int d=g/desired.grid();
             if(out==null || out.voxels()!=desired.voxels()*d*d*d)

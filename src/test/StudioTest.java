@@ -11,7 +11,10 @@ class StudioTest {
         String docs=ApiSearch.search("select:littletiles.workspace",5,null);
         for(String name:List.of("stage","inspect","list","commit","control","undo","project","blueprint","combine","transform"))
             assert docs.contains("field "+name+" fun"):docs;
-        assert Workers.limit(16,.1,4096,20)==12;
+        assert Workers.limit(16,.1,4096,20)==14;
+        Workers.configure(1);
+        assert Workers.parallelism()==1;
+        Workers.configure(12);
         assert Workers.limit(16,.98,4096,20)==1;
         assert Workers.limit(16,.1,4096,49)==1;
         assert Workers.limit(16,.1,70,20)==2;
@@ -42,12 +45,12 @@ class StudioTest {
         catch(CancellationException|ExecutionException expected) {}
         var occupied=new Volumes.Snapshot(32,List.of(new Volumes.Occupied(new Plan.Box(0,0,0,8,32,32),"minecraft:glass",-1)));
         var full=BridgeTest.sample(8,"stone=1").cells().getFirst();
-        assert Volumes.resolve(full,occupied,"fill").voxels()==24576;
-        BridgeTest.rejects(()->Volumes.resolve(full,occupied,"append"));
+        assert Volumes.resolve(full,occupied,"fill",Limits.DEFAULT).voxels()==24576;
+        BridgeTest.rejects(()->Volumes.resolve(full,occupied,"append",Limits.DEFAULT));
         var right=BridgeTest.sample(8,"stone=x>=0").cells().getFirst();
-        assert Volumes.resolve(right,occupied,"append").equals(right);
+        assert Volumes.resolve(right,occupied,"append",Limits.DEFAULT).equals(right);
         var same=new Volumes.Snapshot(16,List.of(new Volumes.Occupied(new Plan.Box(0,0,0,16,16,16),"minecraft:stone",-1)));
-        assert Volumes.resolve(full,same,"resume")==null;
+        assert Volumes.resolve(full,same,"resume",Limits.DEFAULT)==null;
         var base=Files.createTempDirectory(Path.of("build"),"studio-test-");
         var owner=UUID.randomUUID(); var companion=UUID.randomUUID();
         var studio=new Studio(base,owner,companion,"overworld");
@@ -73,12 +76,12 @@ class StudioTest {
         assert !studio.relative(d.dir()).contains(owner.toString());
         assert !studio.relative(d.dir()).contains(companion.toString());
         Files.copy(d.dir().resolve("blueprint.snbt"),studio.root.resolve("imports/temple.snbt"));
-        var imported=Blueprint.read(studio.root.resolve("imports"),"temple.snbt",-100,-60,17,()->false);
+        var imported=Blueprint.read(studio.root.resolve("imports"),"temple.snbt",-100,-60,17,()->false,Limits.DEFAULT);
         assert imported.plan().voxels()==d.plan().voxels();
-        assert Models.combine(d,d,"subtract",()->false).plan().cells().isEmpty();
-        assert Models.combine(d,d,"union",()->false).plan().voxels()==plan.voxels();
-        assert Models.move(d,11,22,33,"right",()->false).plan().voxels()==plan.voxels();
-        BridgeTest.rejects(()->Models.combine(d,d,"append",()->false));
+        assert Models.combine(d,d,"subtract",()->false,Limits.DEFAULT).plan().cells().isEmpty();
+        assert Models.combine(d,d,"union",()->false,Limits.DEFAULT).plan().voxels()==plan.voxels();
+        assert Models.move(d,11,22,33,"right",()->false,Limits.DEFAULT).plan().voxels()==plan.voxels();
+        BridgeTest.rejects(()->Models.combine(d,d,"append",()->false,Limits.DEFAULT));
         assert reopened.lookup(spec).equals(d);
         assert reopened.list().equals(d.id());
         assert new Studio(base,owner,UUID.randomUUID(),"overworld").list().isEmpty();

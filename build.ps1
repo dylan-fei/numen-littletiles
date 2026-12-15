@@ -67,19 +67,35 @@ try {
     if ($LASTEXITCODE) { throw 'Test compile failed' }
     java -ea "@$out/test.args" bridge.BridgeTest
     if ($LASTEXITCODE) { throw 'Tests failed' }
-    $artifact = "numen-littletiles-0.2.0.jar"
+    $artifact = "numen-littletiles-0.3.0.jar"
     jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources .
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     if ($Install) {
         $config = Join-Path $Instance 'config/numen-littletiles.properties'
         if (!(Test-Path -LiteralPath $config)) {
             Copy-Item -LiteralPath 'numen-littletiles.properties' -Destination $config
+        } else {
+            # Keep user values and comments. Add the documentation for newly introduced settings.
+            $existing = [IO.File]::ReadAllText($config)
+            $sections = [IO.File]::ReadAllText((Resolve-Path 'numen-littletiles.properties').Path) -split '\r?\n\r?\n'
+            $additions = foreach ($section in $sections) {
+                if ($section -match '(?m)^([A-Za-z]+)=') {
+                    $key = $Matches[1]
+                    if ($existing -notmatch "(?m)^\s*$key(?:\s|=|:)") { $section.TrimEnd() }
+                }
+            }
+            if ($additions) {
+                Copy-Item -LiteralPath $config -Destination (Join-Path $out 'previous.properties')
+                [IO.File]::AppendAllText($config, "`n`n" + ($additions -join "`n`n") + "`n", $utf)
+            }
         }
-        $previous = Join-Path $mods 'numen-littletiles-0.1.0.jar'
+        $older = @(Get-ChildItem -LiteralPath $mods -File | Where-Object { $_.Name -match '^numen-littletiles-0\.[12]\.0\.jar$' })
+        if ($older.Count -gt 1) { throw 'Multiple older versions installed' }
         $target = Join-Path $mods $artifact
-        if (Test-Path -LiteralPath $previous) {
+        if ($older.Count -eq 1) {
+            $previous = $older[0].FullName
             if (Test-Path -LiteralPath $target) { throw "Both bridge versions are present in $mods" }
-            $backup = Join-Path $out 'previous-0.1.0.jar'
+            $backup = Join-Path $out $older[0].Name
             Move-Item -LiteralPath $previous -Destination $backup
             try { Copy-Item -LiteralPath "build/$artifact" -Destination $target }
             catch { Move-Item -LiteralPath $backup -Destination $previous; throw }

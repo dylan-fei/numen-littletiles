@@ -1,0 +1,76 @@
+package bridge;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** A job keeps one validated snapshot, including when the config is edited mid-build. */
+final class Limits {
+    static final Limits DEFAULT=new Limits(new Properties());
+    final int axis,blocks,grid,rules,materials,chars,tokens,boxes,perCell,existing,parts,workers;
+    final long samples,memory,modelBytes,importBytes;
+    final Studio.Options options;
+
+    static Limits read(Path path) throws IOException {
+        Properties p=new Properties();
+        if(Files.exists(path)) try(var reader=Files.newBufferedReader(path)) { p.load(reader); }
+        return new Limits(p);
+    }
+    Limits(Properties p) {
+        axis=value(p,"maxAxis",1024,1,1000000);
+        blocks=value(p,"maxBlocks",65536,1,16777216);
+        samples=number(p,"maxSamples",536870912L,1,1L<<42);
+        grid=value(p,"maxGrid",64,1,64);
+        rules=value(p,"maxRules",128,1,4096);
+        materials=value(p,"maxMaterials",128,1,4096);
+        chars=value(p,"maxRuleChars",16384,1,65535);
+        tokens=value(p,"maxExpressionTokens",128,1,256);
+        boxes=value(p,"maxBoxes",262144,1,16777216);
+        perCell=value(p,"maxBoxesPerBlock",1024,1,262144);
+        existing=value(p,"maxExistingBoxes",2048,1,262144);
+        parts=value(p,"maxProjectParts",0,0,Integer.MAX_VALUE);
+        workers=value(p,"maxWorkers",12,1,64);
+        memory=Math.min((long)value(p,"maxPlanMiB",64,1,4096)<<20,Runtime.getRuntime().maxMemory()/16);
+        modelBytes=(long)value(p,"maxModelMiB",64,1,2048)<<20;
+        importBytes=(long)value(p,"maxImportMiB",16,1,256)<<20;
+        options=Studio.Options.parse(p);
+    }
+    static int value(Properties p,String key,int def,int min,int max) {
+        return (int)number(p,key,def,min,max);
+    }
+    static long number(Properties p,String key,long def,long min,long max) {
+        try {
+            long n=Long.parseLong(p.getProperty(key,Long.toString(def)).strip());
+            if(n>=min && n<=max) return n;
+        } catch(NumberFormatException ignored) {}
+        throw new IllegalArgumentException(key+" must be an integer in "+min+".."+max);
+    }
+    int capacity(int g) {
+        long edge=Math.min(axis,blocks);
+        return (int)Math.min(Math.min(blocks,edge*edge*edge),Math.min(samples/g/g/g,memory/16));
+    }
+    List<Integer> grids(List<Integer> installed) {
+        return installed.stream().filter(g->g>0 && g<=grid && Integer.bitCount(g)==1 && capacity(g)>0).toList();
+    }
+    String describe(List<Integer> installed) {
+        Map<Integer,Integer> effective=new LinkedHashMap<>();
+        for(int g:grids(installed)) effective.put(g,capacity(g));
+        return "每个草稿或分区 maxAxis="+axis+" maxBlocks="+blocks+" maxSamples="+samples+
+            " maxGrid="+grid+" 可用网格→理论最大包围格数="+effective+
+            " maxRules="+rules+" maxMaterials="+materials+" maxRuleChars="+chars+" maxExpressionTokens="+tokens+
+            " maxBoxes="+boxes+" maxBoxesPerBlock="+Math.min(boxes,perCell)+" maxExistingBoxes="+existing+
+            " maxWorkers="+workers+" 当前线程预算="+Workers.parallelism()+" 计划预算字节="+memory+
+            " maxModelMiB="+(modelBytes>>20)+" maxImportMiB="+(importBytes>>20)+
+            " maxProjectParts="+(parts==0?"不限制":parts)+" writeMode="+(options.single()?"single":"batched")+
+            " singleMaxBlocks="+options.singleLimit()+" blocksPerTick="+options.batch()+" microsPerTick="+options.micros()+
+            "。实际还受几何复杂度、可用资源和游戏权限限制。大模型用 littletiles.project.stage。";
+    }
+    static class PartitionFull extends IllegalArgumentException {
+        PartitionFull(String message) { super(message); }
+    }
+    static long cost(Plan.Cell c) { return 2L*c.command().length()+512+96L*c.boxes(); }
+    void checkCounts(long count,long bytes) {
+        if(count>boxes) throw new PartitionFull("maxBoxes="+boxes+" exceeded");
+        if(bytes>memory) throw new PartitionFull("Plan budget exceeded: "+memory+" bytes");
+    }
+}

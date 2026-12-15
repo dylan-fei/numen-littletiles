@@ -10,17 +10,18 @@ final class Models {
         private final Plan.Spec spec;
         private final TreeMap<Integer,Map<String,List<Plan.Box>>> data=new TreeMap<>();
         private int total;
-        Builder(Plan.Spec spec) { this.spec=spec; spec.check(); }
+        final Limits limits;
+        Builder(Plan.Spec spec,Limits limits) { this.spec=spec; this.limits=limits; spec.check(limits); }
         void add(int x,int y,int z,String material,Plan.Box b) {
             if(x<0 || y<0 || z<0 || x>=spec.sx() || y>=spec.sy() || z>=spec.sz())
                 throw new IllegalArgumentException("Part outside design");
-            if(++total>262144) throw new IllegalArgumentException("Too many parts");
+            if(++total>limits.boxes) throw new IllegalArgumentException("Too many parts");
             data.computeIfAbsent((y*spec.sz()+z)*spec.sx()+x,k->new LinkedHashMap<>())
                 .computeIfAbsent(material,k->new ArrayList<>()).add(b);
         }
         Design finish(BooleanSupplier stop) {
             var cells=new ArrayList<Plan.Cell>();
-            int voxels=0,count=0;
+            long voxels=0; int count=0;
             var palette=new HashSet<String>();
             for(var entry:data.entrySet()) {
                 if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
@@ -29,7 +30,7 @@ final class Models {
                 int expected=0;
                 for(var e:entry.getValue().entrySet()) {
                     palette.add(e.getKey());
-                    if(palette.size()>128) throw new IllegalArgumentException("More than 128 materials");
+                    if(palette.size()>limits.materials) throw new IllegalArgumentException("maxMaterials="+limits.materials+" exceeded");
                     for(var b:e.getValue()) {
                         expected+=b.volume();
                         if(expected>field.length) throw new IllegalArgumentException("Overlap in input");
@@ -37,7 +38,7 @@ final class Models {
                     }
                 }
                 var cell=Plan.cell(spec.ox()+index%spec.sx(),spec.oy()+index/spec.sx()/spec.sz(),
-                    spec.oz()+index/spec.sx()%spec.sz(),g,Plan.merge(field,g));
+                    spec.oz()+index/spec.sx()%spec.sz(),g,Plan.merge(field,g,limits));
                 if(cell==null||expected!=cell.voxels()) throw new IllegalArgumentException("Overlapping pieces");
                 cells.add(cell); count+=cell.boxes(); voxels+=expected;
             }
@@ -45,11 +46,11 @@ final class Models {
         }
     }
 
-    static Design move(Studio.Draft d,int x,int y,int z,String op,BooleanSupplier stop) {
+    static Design move(Studio.Draft d,int x,int y,int z,String op,BooleanSupplier stop,Limits limits) {
         var s=d.spec();
         boolean swap=op.equals("right")||op.equals("left");
         int g=s.grid();
-        var out=new Builder(new Plan.Spec(x,y,z,swap?s.sz():s.sx(),s.sy(),swap?s.sx():s.sz(),g,op+" "+d.id()));
+        var out=new Builder(new Plan.Spec(x,y,z,swap?s.sz():s.sx(),s.sy(),swap?s.sx():s.sz(),g,op+" "+d.id()),limits);
         for(var c:d.plan().cells()) {
             int i=c.x()-s.ox(),j=c.y()-s.oy(),k=c.z()-s.oz();
             for(var e:c.parts().entrySet()) for(var b:e.getValue()) {
@@ -67,19 +68,19 @@ final class Models {
         return out.finish(stop);
     }
 
-    static Design combine(Studio.Draft a,Studio.Draft b,String op,BooleanSupplier stop) {
+    static Design combine(Studio.Draft a,Studio.Draft b,String op,BooleanSupplier stop,Limits limits) {
         var p=a.spec(); var q=b.spec();
         int x=Math.min(p.ox(),q.ox()),y=Math.min(p.oy(),q.oy()),z=Math.min(p.oz(),q.oz());
         int g=Math.max(p.grid(),q.grid());
         var s=new Plan.Spec(x,y,z,Math.max(p.ox()+p.sx(),q.ox()+q.sx())-x,
             Math.max(p.oy()+p.sy(),q.oy()+q.sy())-y,Math.max(p.oz()+p.sz(),q.oz()+q.sz())-z,g,
             op+" "+a.id()+" "+b.id());
-        s.check();
+        s.check(limits);
         var pairs=new TreeMap<Integer,Plan.Cell[]>();
         for(int i=0;i<2;i++) for(var c:(i==0?a:b).plan().cells())
             pairs.computeIfAbsent(((c.y()-y)*s.sz()+c.z()-z)*s.sx()+c.x()-x,k->new Plan.Cell[2])[i]=c;
         var cells=new ArrayList<Plan.Cell>();
-        int voxels=0,count=0;
+        long voxels=0; int count=0;
         Set<String> palette=new HashSet<>();
         for(var pair:pairs.values()) {
             if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
@@ -96,10 +97,10 @@ final class Models {
                     default -> throw new IllegalArgumentException("Unknown draft operation");
                 };
             }
-            var combined=Plan.cell(c.x(),c.y(),c.z(),g,Plan.merge(left,g));
+            var combined=Plan.cell(c.x(),c.y(),c.z(),g,Plan.merge(left,g,limits));
             if(combined!=null) {
                 palette.addAll(combined.parts().keySet());
-                if((count+=combined.boxes())>262144||palette.size()>128) throw new IllegalArgumentException("Combined plan too large");
+                if((count+=combined.boxes())>limits.boxes||palette.size()>limits.materials) throw new IllegalArgumentException("Combined plan too large");
                 voxels+=combined.voxels(); cells.add(combined);
             }
         }

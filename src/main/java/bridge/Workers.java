@@ -10,8 +10,9 @@ import java.util.function.Supplier;
 final class Workers {
     private static final Runtime VM=Runtime.getRuntime();
     private static final int CPUS=VM.availableProcessors();
-    private static final int MAX=Math.max(1,Math.min(12,CPUS-2));
-    private static final ThreadPoolExecutor POOL=new ThreadPoolExecutor(1,MAX,15,TimeUnit.SECONDS,
+    private static final int MAX=Math.max(1,Math.min(64,CPUS-2));
+    private static volatile int ceiling=Math.min(12,MAX);
+    private static final ThreadPoolExecutor POOL=new ThreadPoolExecutor(1,ceiling,15,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(256),Thread.ofPlatform().daemon().priority(Thread.NORM_PRIORITY-1)
         .name("LT-geometry-",1).factory(),new ThreadPoolExecutor.AbortPolicy());
     static { POOL.allowCoreThreadTimeOut(true); }
@@ -19,10 +20,19 @@ final class Workers {
     private static volatile double mspt;
     static void tickTime(double ms) { mspt=ms; }
     static int parallelism() { return POOL.getCorePoolSize(); }
+    static synchronized void configure(int workers) {
+        int requested=Math.min(workers,MAX);
+        if(requested==ceiling) return;
+        if(POOL.getCorePoolSize()>requested) POOL.setCorePoolSize(requested);
+        POOL.setMaximumPoolSize(requested);
+        ceiling=requested;
+        nextPoll=0;
+        adapt();
+    }
 
     static int limit(int cpus,double cpu,double freeMiB,double tickMs) {
         int reserved=cpus>=6?2:1;
-        int capacity=Math.min(12,Math.max(1,cpus-reserved));
+        int capacity=Math.min(64,Math.max(1,cpus-reserved));
         int available=(int)Math.floor(cpus*(1-Math.clamp(cpu,0,1)));
         int memory=(int)(freeMiB/32);
         int tick=tickMs>=48?1:tickMs>=40?Math.max(1,capacity/2):capacity;
@@ -40,7 +50,7 @@ final class Workers {
         }
         long free=VM.maxMemory()-VM.totalMemory()+VM.freeMemory();
         int n=limit(CPUS,cpu,free/1048576.0,mspt);
-        POOL.setCorePoolSize(Math.min(n,MAX));
+        POOL.setCorePoolSize(Math.min(n,ceiling));
     }
 
     static <T> CompletableFuture<T> async(Supplier<T> fn) {
@@ -55,7 +65,8 @@ final class Workers {
         final AtomicInteger completed=new AtomicInteger();
         final AtomicBoolean cancelled=new AtomicBoolean();
         final CompletableFuture<Plan> future;
-        final Plan.Spec spec;
+        final Plan.Spec spec,whole;
+        final Limits limits;
         volatile boolean paused;
         volatile List<Plan.Rule> rules=List.of();
         private final AtomicInteger cursor=new AtomicInteger(), boxes=new AtomicInteger();
@@ -63,23 +74,28 @@ final class Workers {
         private Plan.Cell[] results;
         private int stride;
         Batch(Plan.Spec spec) {
+            this(spec,spec,Limits.DEFAULT);
+        }
+        Batch(Plan.Spec spec,Plan.Spec whole,Limits limits) {
             this.spec=spec;
+            this.whole=whole;
+            this.limits=limits;
             // Every continuation doing geometry is scheduled explicitly, even for already completed futures.
             future=async(()->{
-                rules=Plan.compile(spec);
+                rules=Plan.compile(spec,limits);
                 results=new Plan.Cell[spec.volume()];
                 int g=spec.grid();
                 stride=Math.clamp(32768/(g*g*g),1,64);
                 return true;
             }).thenComposeAsync(ok->{
-                int lanes=Math.min(MAX,(spec.volume()+stride-1)/stride);
+                int lanes=Math.min(ceiling,(spec.volume()+stride-1)/stride);
                 var work=new CompletableFuture<?>[lanes];
                 for (int i=0;i<lanes;i++) work[i]=lane();
                 return CompletableFuture.allOf(work);
             },POOL).thenApplyAsync(n->{
                 if (cancelled.get()) throw new CancellationException();
                 var cells=new ArrayList<Plan.Cell>();
-                int voxels=0;
+                long voxels=0;
                 for (var c:results) if(c!=null) { cells.add(c); voxels+=c.voxels(); }
                 results=null;
                 return new Plan(List.copyOf(cells),voxels,boxes.get());
@@ -105,11 +121,9 @@ final class Workers {
                         if (first>=spec.volume()) { result.complete(null); return; }
                         for (int i=first;i<Math.min(spec.volume(),first+stride);i++) {
                             if (cancelled.get()) { result.complete(null); return; }
-                            var c=Plan.render(spec,rules,i,cancelled::get);
+                            var c=Plan.render(spec,whole,rules,i,cancelled::get,limits);
                             if (c!=null) {
-                                if (boxes.addAndGet(c.boxes())>262144 ||
-                                    bytes.addAndGet(2L*c.command().length()+512+96L*c.boxes())>Math.min(64L<<20,VM.maxMemory()/16))
-                                    throw new IllegalArgumentException("Plan memory budget exceeded. Split the design.");
+                                limits.checkCounts(boxes.addAndGet(c.boxes()),bytes.addAndGet(Limits.cost(c)));
                                 results[i]=c;
                             }
                             completed.incrementAndGet();

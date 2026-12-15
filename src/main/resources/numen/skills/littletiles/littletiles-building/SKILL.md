@@ -5,7 +5,7 @@ description: 在 Numen 工作区离线建造、渲染、编辑 LittleTiles 草�
 
 # LittleTiles 建造指南
 
-先用 Numen MCP 的 ApiSearch 查询 `select:littletiles.formula,littletiles.workspace`。固定同一伙伴和维度。先单独执行 `print(littletiles.formula.grids())` 选择可用精度。阶段之间重新定义 Lua 局部变量。一次程序只启动一项长任务，等待它完成。
+先用 Numen MCP 的 ApiSearch 查询 `select:littletiles.formula,littletiles.workspace,littletiles.project`。固定同一伙伴和维度。先执行 `print(littletiles.formula.limits())` 查看服务器当前生效的预算和各网格理论最大体积，结合 `print(littletiles.formula.grids())` 选精度。不要沿用上次任务的数值。阶段之间重新定义 Lua 局部变量。一次程序只启动一项长任务，等待它完成。
 
 ## 先做草稿，检查后再提交
 
@@ -33,7 +33,13 @@ print(p.details)
 
 x、y、z 是相对整个包围盒中心的微格中心坐标，Y 向上。r 为三维半径。规则用分号分隔，格式为 方块ID@采样精度=条件。@精度 可省略，显式精度必须整除输出网格。首个非零条件决定材质，未命中留空。支持 pi、+ - * / % ^、比较、&& || !、abs sin cos sqrt floor ceil exp min max atan2。角度用弧度。
 
-使用 box(宽,高,深)、sphere(半径)、cylinder(半径,高)、torus(大半径,管半径)、arch(半径,厚,深)、wedge(宽,高,深)。move(偏移X,偏移Y,偏移Z,形状)、turn(弧度,形状)、repeat(周期X,周期Y,周期Z,形状) 支持嵌套；尺寸与偏移用数字字面量。示例 `quartz_block=box(3,2,1) && !cylinder(0.6,3)`。自动按整格分区。每个设计至多 65536 格、2^29 个采样点、128 条规则；复杂曲面超限就拆成多个草稿。
+使用 box(宽,高,深)、sphere(半径)、cylinder(半径,高)、torus(大半径,管半径)、arch(半径,厚,深)、wedge(宽,高,深)。move(偏移X,偏移Y,偏移Z,形状)、turn(弧度,形状)、repeat(周期X,周期Y,周期Z,形状) 支持嵌套；尺寸与偏移用数字字面量。示例 `quartz_block=box(3,2,1) && !cylinder(0.6,3)`。规则数量按条件条数计算，同一材质可重复出现；长方体数量按各格同材质合并后的几何块计算。理论体积包含空气，实际还受内存和模型复杂度影响。
+
+## 大型项目
+
+需要分区时使用 `littletiles.project.stage(X,Y,Z,W,H,D,grid,rules)`，参数与 workspace.stage 一致。公式始终使用整个项目的中心，不用手动平移。可用 project.assemble('草稿编号一,草稿编号二') 按已有世界坐标组装包围盒互不相交的草稿。使用 project.list() 找回编号，project.inspect(id) 查看整体范围和图片文件夹。项目的四张 PNG 需在提交前核对。项目编号与草稿编号分开使用。
+
+确认选址、尺寸、授权和预览后，单独执行 `print(littletiles.project.commit(id,'keep'))`。分批模式逐区处理，保持施工区加载，失败后核查再用 resume 续建。singleMaxBlocks 对整个项目生效。项目不支持整项撤销。用 workspace.control('status') 查进度。分区能缓解体积、采样、合并盒总数和内存超限；规则条数、材质种类和单格复杂度超限需简化公式或拆成独立草稿。
 
 combine(左编号,右编号,操作) 按世界坐标组合。union 保留左侧重叠材质，append 拒绝重叠，overwrite 优先右侧，subtract 挖空，intersect 保留交集，replace 只替换交集材质。transform(编号,X,Y,Z,操作) 指定新最小角，操作可用 move、right、left、mirror_x、mirror_z。它们只产生新草稿。blueprint(文件名,X,Y,Z) 读取工作区 imports 目录中的普通 LittleGroup .snbt。
 

@@ -21,11 +21,16 @@ final class Expression {
     };
     private final String source;
     private int pos, tokens;
+    private int tokenLimit;
 
     private Expression(String text) { source = text; }
 
     static Node compile(String text) {
+        return compile(text,Limits.DEFAULT);
+    }
+    static Node compile(String text,Limits limits) {
         Expression parser = new Expression(text);
+        parser.tokenLimit=limits.tokens;
         Node result = parser.parse(0);
         if (parser.pos != text.length()) throw parser.error("Unexpected input");
         return result;
@@ -42,7 +47,7 @@ final class Expression {
     private boolean take(String token) {
         spaces();
         if (!source.startsWith(token, pos)) return false;
-        if (++tokens > 128) throw error("Too many tokens");
+        if (++tokens > tokenLimit) throw error("maxExpressionTokens="+tokenLimit+" exceeded");
         pos += token.length();
         return true;
     }

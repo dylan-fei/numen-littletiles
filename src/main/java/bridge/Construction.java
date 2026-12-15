@@ -17,6 +17,8 @@ final class Construction implements Task {
         final String mode,id;
         final Plan.Spec spec;
         final Object edit;
+        final boolean project;
+        final CompletableFuture<Limits> settings;
         Order(ServerCall call,String mode,Plan.Spec spec,String id) {
             this(call,mode,spec,id,null);
         }
@@ -25,9 +27,10 @@ final class Construction implements Task {
         }
         private Order(ServerCall call,String mode,Plan.Spec spec,String id,Object edit) {
             super(call,NO_DEADLINE);
-            Bridge.skill.deliver(call);
+            settings=Bridge.skill.deliver(call);
             this.edit=edit;
-            this.mode=mode; this.id=id; this.spec=spec;
+            project=mode.startsWith("project_");
+            this.mode=project?mode.substring(8):mode; this.id=id; this.spec=spec;
         }
         public String describe() { return "LittleTiles "+mode+" "+id; }
     }
@@ -39,15 +42,25 @@ final class Construction implements Task {
     private final Order order;
     private final ServerLevel level;
     private final UUID owner;
-    private final Studio studio;
+    private Studio studio;
+    private Limits limits;
+    private final String dimension;
     private final GatedAct gate;
     private final boolean undo,preview;
     private final List<Site.Change> changes=new ArrayList<>();
     private Workers.Batch batch;
+    private ProjectFiles projects;
+    private ProjectFiles.Builder builder;
+    private CompletableFuture<ProjectFiles.Index> opening;
+    private ProjectFiles.Index index;
+    private int part;
+    private long previous;
     private CompletableFuture<Prepared> loading;
     private final Deque<CompletableFuture<Site.Change>> clipping=new ArrayDeque<>();
     private Studio.Draft draft;
+    private final Set<String> verifiedMaterials=new HashSet<>();
     private Studio.Options options;
+    private List<Integer> gridsAtStart;
     private History history;
     private int scanned,authorized,placed,blocked,stored;
     private String phase="queued";
@@ -59,9 +72,8 @@ final class Construction implements Task {
         this.order=order;
         owner=player.getOwnerUuid();
         level=player.serverLevel();
-        String dimension=Studio.hash(level.getServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString())+
+        dimension=Studio.hash(level.getServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString())+
             "|"+level.dimension().location();
-        studio=new Studio(FMLPaths.GAMEDIR.get(),owner,player.getUUID(),dimension);
         gate=new GatedAct(player,()->order);
         undo=order.mode.equals("undo"); preview=order.mode.equals("preview");
     }
@@ -77,29 +89,42 @@ final class Construction implements Task {
             default -> throw Bridge.invalid("Expected status, pause, resume or cancel");
         }
         if(job.batch!=null) job.batch.paused=job.paused;
+        if(job.builder!=null) {
+            if(job.cancelled) job.builder.cancel(); else job.builder.pause(job.paused);
+        }
         return (job.paused?"paused ":"")+job.phase+" sampled="+(job.batch==null?0:job.batch.completed.get())+
-            " scanned="+job.scanned+" authorized="+job.authorized+" placed="+job.placed+
+            " parts="+(job.builder!=null?job.builder.finished:job.part)+
+            " scanned="+job.scanned+" authorized="+job.authorized+" placed="+(job.previous+job.placed)+
             " workers="+Workers.parallelism()+" id="+(job.draft==null?job.order.id:job.draft.id());
     }
 
     private void begin() {
         phase="loading";
+        if(order.project) projects=new ProjectFiles(studio);
         if(order.mode.equals("list")) {
-            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,studio.list(),List.of(),List.of())));
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,order.project?projects.list():studio.list(),List.of(),List.of())));
+            return;
+        }
+        if(order.project) {
+            if(order.mode.equals("stage")||order.mode.equals("assemble")) {
+                builder=projects.new Builder();
+                phase="rendering";
+                opening=order.mode.equals("stage")?builder.stage(order.spec):builder.assemble(order.id);
+            } else opening=Workers.async(()->Studio.io(()->projects.open(order.id)));
             return;
         }
         CompletableFuture<Studio.Draft> ready;
         if(order.edit!=null) {
             phase="editing";
             ready=Workers.async(()->Studio.io(()->switch(order.edit) {
-                case Workspace.Edit e -> Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled);
-                case Workspace.Transform t -> Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled);
-                case Workspace.Import b -> Blueprint.read(studio.root.resolve("imports"),b.file(),b.x(),b.y(),b.z(),()->cancelled);
+                case Workspace.Edit e -> Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled,limits);
+                case Workspace.Transform t -> Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled,limits);
+                case Workspace.Import b -> Blueprint.read(studio.root.resolve("imports"),b.file(),b.x(),b.y(),b.z(),()->cancelled,limits);
                 default -> throw new IllegalArgumentException("Unknown operation");
             })).thenCompose(design->studio.save(design.spec(),design.plan()));
         } else if(preview||order.mode.equals("stage")) {
             phase="sampling";
-            batch=new Workers.Batch(order.spec);
+            batch=new Workers.Batch(order.spec,order.spec,limits);
             ready=batch.future.thenCompose(plan->{
                 if(batch.cancelled.get()) throw new CancellationException();
                 return studio.save(order.spec,plan);
@@ -107,23 +132,45 @@ final class Construction implements Task {
         } else {
             ready=Workers.async(()->Studio.io(()->order.spec==null?studio.load(order.id):studio.lookup(order.spec)));
         }
+        prepare(ready);
+    }
+    private void prepare(CompletableFuture<Studio.Draft> ready) {
         loading=ready.thenCompose(d->Workers.async(()->Studio.io(()->{
             var names=new LinkedHashSet<String>();
             for(var cell:d.plan().cells()) names.addAll(cell.parts().keySet());
-            return new Prepared(d,Studio.Options.load(studio.config),"",List.copyOf(names),
+            return new Prepared(d,limits.options,"",List.copyOf(names),
                 order.mode.equals("project")?Preview.markers(d.plan()):List.of());
         })));
     }
 
     @Override public TaskState tick(NumenPlayer player) {
         try {
-            if(cancelled) { result=TaskResult.cancelled("Stopped after "+placed+" changes"); return finish(player,TaskState.CANCELLED); }
+            if(cancelled) { result=TaskResult.cancelled("Stopped after "+(placed+previous)+" changes"); return finish(player,TaskState.CANCELLED); }
             if(level!=player.serverLevel()||!owner.equals(player.getOwnerUuid())||!player.isAlive())
                 throw new IllegalStateException("Owner, body or dimension changed");
             if(paused) return TaskState.RUNNING;
             double ms=level.getServer().getAverageTickTimeNanos()/1_000_000.0;
             Workers.tickTime(ms);
-            if(loading==null) { ACTIVE.put(player,this); begin(); }
+            if(studio==null) {
+                ACTIVE.put(player,this);
+                if(!order.settings.isDone()) return TaskState.RUNNING;
+                limits=order.settings.getNow(null);
+                studio=new Studio(FMLPaths.GAMEDIR.get(),owner,player.getUUID(),dimension,limits);
+                if(order.spec!=null && !limits.grids(Bridge.availableGrids()).contains(order.spec.grid()))
+                    throw new IllegalArgumentException("Grid unavailable. Check formula.limits()");
+                begin();
+            }
+            if(opening!=null) {
+                if(!opening.isDone()) return TaskState.RUNNING;
+                index=opening.getNow(null);
+                opening=null;
+                if(builder!=null || order.mode.equals("inspect")) {
+                    if(builder!=null) for(var id:builder.materials) Site.material(id);
+                    return projectSuccess(player);
+                }
+                phase="validating parts";
+                prepare(Workers.async(()->Studio.io(()->projects.preflight(index))));
+            }
             if(!loading.isDone()) return TaskState.RUNNING;
             var prepared=loading.getNow(null);
             if(prepared.draft==null) {
@@ -133,8 +180,9 @@ final class Construction implements Task {
             if(draft==null) {
                 draft=prepared.draft;
                 options=prepared.options;
-                if(!Bridge.availableGrids().contains(draft.spec().grid())) throw new IllegalArgumentException("Grid unavailable");
-                for(var id:prepared.materials) Site.material(id);
+                gridsAtStart=limits.grids(Bridge.availableGrids());
+                if(!gridsAtStart.contains(draft.spec().grid())) throw new IllegalArgumentException("Grid unavailable");
+                for(var id:prepared.materials) if(verifiedMaterials.add(id)) Site.material(id);
                 if(order.mode.equals("stage")||order.mode.equals("inspect")) return success(player,-1);
                 if(!preview && draft.plan().cells().isEmpty()) throw new IllegalArgumentException("Empty design");
                 if(undo) {
@@ -170,8 +218,9 @@ final class Construction implements Task {
                 }
                 var cell=cells.get(scanned++);
                 BlockPos pos=new BlockPos(cell.x(),cell.y(),cell.z());
-                var before=Site.read(level,pos);
+                var before=Site.read(level,pos,limits);
                 if(preview) { if(before!=Volumes.Snapshot.AIR) blocked++; continue; }
+                if(!gridsAtStart.contains(cell.grid())) throw new IllegalArgumentException("Cell grid unavailable");
                 if(before==null || (order.mode.equals("keep") && before!=Volumes.Snapshot.AIR))
                     throw new IllegalStateException("Unavailable "+pos);
                 boolean command=order.mode.equals("keep")||order.mode.equals("resume");
@@ -181,10 +230,10 @@ final class Construction implements Task {
                     else clipping.addLast(CompletableFuture.completedFuture(change));
                 }
                 else {
-                    if((stored+=before.tiles().size())>262144) throw new IllegalArgumentException("Too many existing tiles");
+                    if((stored+=before.tiles().size())>limits.boxes) throw new IllegalArgumentException("Too many existing tiles");
                     String mode=order.mode;
                     clipping.addLast(Workers.async(()->{
-                        var out=Volumes.resolve(cell,before,mode);
+                        var out=Volumes.resolve(cell,before,mode,limits);
                         return out==null?null:new Site.Change(out,before,false);
                     }));
                 }
@@ -213,26 +262,41 @@ final class Construction implements Task {
                 verify(c);
                 Site.apply(player,c,undo);
                 placed++;
-                if(undo) history.changes.removeFirst();
+                if(order.project) HISTORY.remove(player);
+                else if(undo) history.changes.removeFirst();
                 else {
-                    var after=Site.read(level,c.pos());
+                    var after=Site.read(level,c.pos(),limits);
                     if(after==null||after==Volumes.Snapshot.AIR) throw new IllegalStateException("Readback failed at "+c.pos());
                     history.changes.addFirst(new Site.Change(c.cell(),after,c.command()));
                     HISTORY.put(player,history);
                 }
             }
-            return placed==changes.size()?success(player,0):TaskState.RUNNING;
+            if(placed!=changes.size()) return TaskState.RUNNING;
+            if(!order.project) return success(player,0);
+            previous+=placed;
+            placed=0;
+            if(options.single()||++part==index.ids().size()) return projectSuccess(player);
+            changes.clear();
+            scanned=authorized=stored=0;
+            draft=null;
+            String id=index.ids().get(part);
+            prepare(Workers.async(()->Studio.io(()->projects.parts.load(id))));
+            return TaskState.RUNNING;
         } catch(Exception ex) {
             Throwable why=ex;
             while(why instanceof CompletionException && why.getCause()!=null) why=why.getCause();
             String message=why instanceof java.io.IOException ? "Workspace I/O failed. Check draft ID, permissions and configuration."
                 : why instanceof IllegalArgumentException || why instanceof IllegalStateException ? why.getMessage() : why.getClass().getSimpleName();
-            result=TaskResult.fail("LittleTiles "+phase+" after "+placed+" changes: "+message);
+            result=TaskResult.fail("LittleTiles "+phase+" after "+(placed+previous)+" changes: "+message);
             return finish(player,TaskState.FAILED);
         }
     }
+    private TaskState projectSuccess(NumenPlayer p) {
+        result=TaskResult.ok("LittleTiles project "+index.id()+" changed="+previous,index.report(studio,previous));
+        return finish(p,TaskState.SUCCESS);
+    }
     private void verify(Site.Change c) {
-        if(!c.before().equals(Site.read(level,c.pos()))) throw new IllegalStateException("World changed at "+c.pos());
+        if(!c.before().equals(Site.read(level,c.pos(),limits))) throw new IllegalStateException("World changed at "+c.pos());
     }
     private TaskState success(NumenPlayer p,int blocked) {
         var model=draft.plan();
@@ -246,6 +310,7 @@ final class Construction implements Task {
     private TaskState finish(NumenPlayer player,TaskState state) {
         ACTIVE.remove(player,this);
         if(batch!=null) batch.cancel();
+        if(builder!=null) builder.cancel();
         return state;
     }
     public void stop(NumenPlayer p,StopReason why) {

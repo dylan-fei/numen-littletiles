@@ -30,10 +30,10 @@ final class Blueprint {
         return group;
     }
 
-    static Models.Design read(Path imports,String file,int x,int y,int z,BooleanSupplier stop) throws Exception {
+    static Models.Design read(Path imports,String file,int x,int y,int z,BooleanSupplier stop,Limits limits) throws Exception {
         if(!file.matches("[a-zA-Z0-9_-]{1,64}[.]snbt")) throw new IllegalArgumentException("Expected a simple .snbt filename");
         Path path=imports.resolve(file);
-        if(Files.isSymbolicLink(path)||!Files.isRegularFile(path)||Files.size(path)>16L*1024*1024)
+        if(Files.isSymbolicLink(path)||!Files.isRegularFile(path)||Files.size(path)>limits.importBytes)
             throw new IllegalArgumentException("Missing or oversized blueprint in imports/");
         String text=Files.readString(path);
         int level=0;
@@ -43,15 +43,15 @@ final class Blueprint {
             if(ch=='}'||ch==']') level--;
             if(level<0||level>16) throw new IllegalArgumentException("Invalid blueprint nesting");
         }
-        return decode(TagParser.parseTag(text),x,y,z,stop);
+        return decode(TagParser.parseTag(text),x,y,z,stop,limits);
     }
-    static Models.Design decode(CompoundTag group,int x,int y,int z,BooleanSupplier stop) {
+    static Models.Design decode(CompoundTag group,int x,int y,int z,BooleanSupplier stop,Limits limits) {
         if(group.contains("c",10)&&!group.contains("t")) group=group.getCompound("c");
         if(group.contains("c")||group.contains("s")||group.contains("e"))
             throw new IllegalArgumentException("Only ordinary LittleGroup cuboids are supported");
         var tiles=group.getCompound("t");
         int g=group.contains("grid")?group.getInt("grid"):16;
-        if(g<1||g>64||Integer.bitCount(g)!=1||tiles.isEmpty()||tiles.size()>128)
+        if(g<1||g>limits.grid||Integer.bitCount(g)!=1||tiles.isEmpty()||tiles.size()>limits.materials)
             throw new IllegalArgumentException("Unsupported grid or palette");
         int[] max=new int[3];
         int count=0;
@@ -62,14 +62,14 @@ final class Blueprint {
             for(int i=0;i<list.size();i++) {
                 int[] a=list.getIntArray(i);
                 if(a.length==1&&a[0]==-1) continue;
-                if(a.length!=6||++count>262144) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
+                if(a.length!=6||++count>limits.boxes) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
                 for(int j=0;j<3;j++) {
-                    if(a[j]<0||a[j]>=a[j+3]||a[j+3]>1024*g) throw new IllegalArgumentException("Invalid bounds");
+                    if(a[j]<0||a[j]>=a[j+3]||a[j+3]>limits.axis*g) throw new IllegalArgumentException("Invalid bounds");
                     max[j]=Math.max(max[j],a[j+3]);
                 }
             }
         }
-        var builder=new Models.Builder(new Plan.Spec(x,y,z,(max[0]+g-1)/g,(max[1]+g-1)/g,(max[2]+g-1)/g,g,"blueprint"));
+        var builder=new Models.Builder(new Plan.Spec(x,y,z,(max[0]+g-1)/g,(max[1]+g-1)/g,(max[2]+g-1)/g,g,"blueprint"),limits);
         for(String id:tiles.getAllKeys()) {
             var list=tiles.getList(id,11);
             for(int i=1;i<list.size();i++) {

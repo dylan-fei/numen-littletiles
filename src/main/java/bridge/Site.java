@@ -35,13 +35,13 @@ final class Site {
         return state;
     }
 
-    static Volumes.Snapshot read(ServerLevel level,BlockPos pos) {
+    static Volumes.Snapshot read(ServerLevel level,BlockPos pos,Limits limits) {
         if(level.isOutsideBuildHeight(pos) || !level.getWorldBorder().isWithinBounds(pos) ||
             level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null) return null;
         if(level.isEmptyBlock(pos)) return Volumes.Snapshot.AIR;
         if(!(level.getBlockEntity(pos) instanceof BETiles be)) return null;
         int g=be.getGrid().count;
-        if(g<1||g>64||Integer.bitCount(g)!=1) return null;
+        if(g<1||g>limits.grid||Integer.bitCount(g)!=1) return null;
         List<Volumes.Occupied> tiles=new ArrayList<>();
         for(var parent:be.groups()) {
             if(parent.isStructure()) return null;
@@ -49,7 +49,7 @@ final class Site {
                 String id=BuiltInRegistries.BLOCK.getKey(tile.getState().getBlock()).toString();
                 if(!tile.getState().equals(tile.getState().getBlock().defaultBlockState())) return null;
                 for(var box:tile) {
-                    if(box.getClass()!=LittleBox.class || tiles.size()>=2048 ||
+                    if(box.getClass()!=LittleBox.class || tiles.size()>=limits.existing ||
                         box.minX<0||box.minY<0||box.minZ<0||box.maxX>g||box.maxY>g||box.maxZ>g) return null;
                     tiles.add(new Volumes.Occupied(new Plan.Box(box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ),id,tile.color));
                 }

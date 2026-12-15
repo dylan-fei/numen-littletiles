@@ -1,16 +1,23 @@
 # Numen × LittleTiles
 
-NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
+English · [简体中文](README.zh-CN.md)
 
-## 兼容版本与安装
+Build mathematical solids in Minecraft with a Numen companion. The bridge adds Lua APIs to Numen MCP for drafting, reviewing and placing LittleTiles models. Each saved design has four rendered views and a content-based ID. Large projects use a shared coordinate system across partitions.
 
-目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5（含 numen_minecraft）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
+## Install
 
-## 快速开始
+Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 including numen_minecraft, LittleTiles 1.6.0-pre245 and CreativeCore 2.13.58. Install one bridge JAR in the mods directory and restart Minecraft. For multiplayer, install compatible versions on both sides. Obtain dependencies separately under their respective licenses.
 
-使用同一个伙伴，先在 Numen ApiSearch 查询 `select:littletiles,littletiles.formula,littletiles.workspace`，使用 Lua 执行 `print(littletiles.formula.grids())`。模组随包提供 [Agent 技能](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md)。每段程序首次调用时还会通过非紧急事件发送正文。
+## Start with a preview
 
-下面的例子只生成草稿。选择目标最小角和受支持的精度。
+Use the same companion, world and dimension throughout the workflow. Query Numen ApiSearch with `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`. The first SDK call in a Lua program also sends the [building skill](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) and effective limits as a non-urgent event. Read settings directly before choosing a grid.
+
+```lua
+print(littletiles.formula.limits())
+print(littletiles.formula.grids())
+```
+
+Choose an empty site and an enabled grid. The following example saves a draft without modifying the world.
 
 ```lua
 local w = littletiles.workspace
@@ -18,78 +25,101 @@ local d = w.stage(0,80,0,3,3,3,16,"gold_block@8=sphere(.6);glass=shell(.15,spher
 print(d.id, d.folder, d.details)
 ```
 
-查看返回目录里的 front.png、back.png、top.png 和 elevation.png。渲染使用深度缓冲和近似颜色，玻璃按不透明处理。使用 `w.inspect(id)` 获取文字轮廓和材料分布，或用 `w.project(id)` 向附近主人短暂显示粒子采样点。检查现场和设计，通过后再单独执行以下程序。将占位符换成完整的草稿编号。
+Review front.png, back.png, top.png and elevation.png in the returned folder relative to the game directory. These CPU renders show the design with approximate colors and opaque glass. Inspect the actual site for obstructions, players and entities. After review and authorization, run a separate Lua program with the exact ID.
 
 ```lua
-local w = littletiles.workspace
-local id = "REVIEWED_DRAFT_ID"
-print(w.commit(id, "keep"))
+print(littletiles.workspace.commit("REVIEWED_DRAFT_ID","keep"))
 ```
 
-草稿保存在游戏目录的 `numen-littletiles-workspaces/`，按拥有者、伙伴、世界目录和维度隔离。目录名称使用摘要。模型编号取模型 SHA-256 的前 128 位，提交时重新验证。草稿长期保留，移动世界目录会改变工作区定位。模型文件和图片不要手工覆盖，外部蓝图放在工作区的 imports 子目录内。
+## Large projects
 
-## 接口
+Use a single formula with world-space origin and total dimensions. The bridge splits the longest axis when a partition exceeds a size, sample, merged-box or estimated memory budget. All parts use the center of the full project. Each part contributes to the same four depth-buffered images.
 
-| Lua 函数 | 行为 |
+```lua
+local p = littletiles.project
+local d = p.stage(0,80,0,100,8,100,8,"stone=y < -3")
+print(d.id, d.folder, d.details)
+```
+
+| Project call | Purpose |
 |---|---|
-| `formula.grids()` | 返回 LittleTiles 启用且桥接支持的网格 |
-| `workspace.stage(x,y,z,w,h,d,grid,rules)` | 不检查现场，只保存、渲染草稿 |
-| `formula.preview(...)` | 同样的八个参数，生成草稿并统计不可用格 |
-| `formula.build(...)` | 兼容接口，要求已预览完全相同的参数，按 keep 提交 |
-| `workspace.list()`、`inspect(id)` | 列出最近 30 个草稿，或读取指定草稿 |
-| `workspace.combine(a,b,op)` | 世界坐标下组合两个草稿，输出新的草稿 |
-| `workspace.transform(id,x,y,z,op)` | 复制到新最小角，支持 move、right、left、mirror_x、mirror_z |
-| `workspace.blueprint(file,x,y,z)` | 导入 imports 中普通未染色的 LittleGroup SNBT 并渲染 |
-| `workspace.project(id)` | 显示临时粒子，不写方块 |
-| `workspace.commit(id,mode)` | 明确选择草稿和放置模式后提交 |
-| `workspace.control(op)` | status、pause、resume、cancel，作用于当前伙伴 |
-| `workspace.undo(id)` | 尝试撤销当前会话最近一次仍未被改动的提交，重新检查权限 |
+| `stage(x,y,z,width,height,depth,grid,rules)` | Partition, save and render a single design |
+| `assemble("id1,id2")` | Group existing drafts with disjoint bounding boxes at their world coordinates |
+| `list()` and `inspect(id)` | Find recent project IDs, totals, bounds and image folders |
+| `commit(id,mode)` | Place the reviewed project in one Numen task |
 
-各函数位于 `littletiles` 下。长任务使用 Numen 的任务槽，避免同一伙伴同时启动两个长任务。提交会重新读取区块、边界和目标内容。blocked=-1 表示没有检查现场。返回的 placed 为实际修改的格数。检查关键位置的 content.tiles 和实际通行空间。撤销记录只保留在内存中，不能跨重启使用。
+Use `littletiles.project.commit("REVIEWED_PROJECT_ID","keep")` only after reviewing the project. Batched mode validates the saved parts and streams them in order. World checks and permissions run per partition. Keep target chunks loaded. Single mode requires the entire project to fit the single-write and memory budgets. A later failure can leave earlier placements in place. Use resume after an interrupted keep operation. Project-wide undo is unavailable.
 
-### 设计与组合
+## Draft API
 
-局部坐标 x、y、z 以整个包围盒中心为原点，单位为方块。Y 朝上，正轴沿世界坐标。微格中心采样。r 为三维半径。规则按顺序首个非零命中，未命中留空。材质使用默认方块 ID，省略命名空间时为 minecraft。可写 `stone@8=box(2,1,2);gold_block=sphere(1.2)` 在 16 格网格内混用 8 格采样，规则精度必须整除输出精度。
+All names below are under `littletiles`. Start one long job per companion at a time.
 
-支持算术、比较、逻辑短路、pi、abs、sin、cos、sqrt、floor、ceil、exp、min、max、atan2。^ 表示幂。角度用弧度。几何函数接受数字字面量作为尺寸，形状可嵌套。
+| Call | Purpose |
+|---|---|
+| `formula.limits()` and `formula.grids()` | Read effective settings, grid choices and theoretical volumes |
+| `workspace.stage(x,y,z,width,height,depth,grid,rules)` | Save and render without checking the site |
+| `formula.preview(...)` | Save the same draft and count unavailable cells |
+| `formula.build(...)` | Place an identical previously previewed draft using keep |
+| `workspace.list()` and `workspace.inspect(id)` | List recent drafts or get a saved design's report |
+| `workspace.combine(a,b,op)` | Combine two drafts in world coordinates |
+| `workspace.transform(id,x,y,z,op)` | Copy to a new minimum corner with move, right, left, mirror_x or mirror_z |
+| `workspace.blueprint(file,x,y,z)` | Import a plain LittleGroup SNBT file from the workspace imports folder |
+| `workspace.project(id)` | Show temporary particle markers to the nearby owner |
+| `workspace.commit(id,mode)` | Place a reviewed draft |
+| `workspace.control(op)` | Request status, pause, resume or cancel for the current job |
+| `workspace.undo(id)` | Attempt to undo the latest unchanged draft placement in this session with fresh permissions |
 
-- sphere(r)、box(w,h,d)、cylinder(r,h)、cone(r,h)、ellipsoid(rx,ry,rz)、torus(R,r)、arch(r,厚度,深度)、wedge(w,h,d)、polygon(边数,内切半径,高度)、spiral(半径,螺距,管半径)。
-- move(dx,dy,dz,形状)、turn(绕Y轴弧度,形状)、mirror(轴序号,形状)、repeat(x周期,y周期,z周期,形状)、extrude(高度,水平截面)、shell(厚度,形状)。shell 支持球、盒、圆柱和环体。
-- union 保留重叠处左材质，append 禁止重叠，overwrite 优先右侧，subtract 从左侧扣除右侧，intersect 保留交集，replace 只替换相交区域的材质。以上只编辑草稿。
-- 每份草稿导出 blueprint.snbt。仅支持普通轴对齐长方体子集。斜面与曲面使用微格近似，不支持原生变形盒、动态结构、染色和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
+Reports include blocks, voxels, boxes, blocked, placed, id, folder and details. A blocked count of -1 means the site was not checked. Verify placement using the changed count and the actual world. Undo history is held in memory.
 
-### 提交策略
+Drafts live under `numen-littletiles-workspaces/`, scoped by owner, companion, world directory and dimension. Projects use projects/ for manifests and parts/ for geometry. Keep these files together. Moving the world directory changes its workspace location. IDs use the first 128 bits of a SHA-256 digest, checked again on load.
 
-在游戏的 `config/numen-littletiles.properties` 使用[配置样例](numen-littletiles.properties)。每次提交重新读取，未提供配置时用默认值。
+## Geometry
 
-| 设置 | 默认 | 意义 |
+The origin is the minimum world corner. Dimensions are whole blocks. Local x, y and z are microcell centers in blocks relative to the center of the full volume, with Y up. The variable r is the 3D distance to the center. Use semicolon-separated `material[@grid]=condition` clauses. The first nonzero match wins. Unmatched space stays empty. Each rule grid must divide the output grid.
+
+- Expressions support arithmetic, comparisons, short-circuit logic, pi, abs, sin, cos, sqrt, floor, ceil, exp, min, max and atan2. Angles are radians and ^ means exponentiation.
+- Solids include sphere(radius), box(width,height,depth), cylinder(radius,height), cone(radius,height), ellipsoid(rx,ry,rz), torus(major,minor), arch(radius,thickness,depth), wedge(width,height,depth), polygon(sides,apothem,height) and spiral(radius,pitch,tubeRadius).
+- Nest shapes with move(dx,dy,dz,shape), turn(yaw,shape), mirror(axis,shape), repeat(dx,dy,dz,shape), extrude(height,profile) and shell(thickness,solid). Use numeric literals for dimensions. Shell supports spheres, boxes, cylinders and tori.
+- Draft operations include union (left wins), append (reject overlap), overwrite (right wins), subtract, intersect and replace (recolor the intersection only).
+- Each ordinary draft exports blueprint.snbt for untinted axis-aligned cuboids. Import at a specified minimum corner. Slopes and curves are voxel approximations. Native transformed boxes, animated structures and custom states are unsupported.
+
+## Settings
+
+Copy the [annotated configuration](numen-littletiles.properties) to `config/numen-littletiles.properties` or use the installer. Each job reads a new snapshot. The shared worker ceiling applies across companions. Missing keys use defaults. Invalid values stop the operation. Lowering limits can prevent older models from loading.
+
+| Keys | Defaults | Meaning |
 |---|---|---|
-| writeMode | batched | batched 分批放置，single 在检查与授权完成后同一游戏刻写入 |
-| blocksPerTick | 4 | 分批模式单任务每刻块数上限，随刻耗时降速 |
-| microsPerTick | 1800 | 分批软时间预算，无法抢占单次原生调用 |
-| singleMaxBlocks | 512 | 一次写入上限，超出则拒绝，可设 1 到 4096 |
+| writeMode | batched | batched spreads placement over ticks, single writes in one tick after preflight |
+| blocksPerTick / microsPerTick | 4 / 1800 | Per-task block cap and soft time budget in microseconds |
+| singleMaxBlocks | 512 | Total nonempty cells for a single write |
+| maxAxis / maxBlocks / maxSamples | 1024 / 65536 / 536870912 | Per-draft or per-part axis length, bounding volume including air, and sample count |
+| maxGrid / maxWorkers | 64 / 12 | Grid ceiling and shared worker ceiling |
+| maxRules / maxMaterials | 128 / 128 | Ordered clauses and distinct block IDs |
+| maxRuleChars / maxExpressionTokens | 16384 / 128 | Rule string length and counted operators or delimiters in each expression |
+| maxBoxes / maxBoxesPerBlock | 262144 / 1024 | Merged cuboids per draft or part, and per world block |
+| maxExistingBoxes | 2048 | Existing cuboids inspected in a target block |
+| maxPlanMiB / maxModelMiB / maxImportMiB | 64 / 64 / 16 | Estimated plan memory, persisted model size and SNBT import size |
+| maxProjectParts | 0 | Nonempty partitions per project, with zero imposing no explicit count cap |
 
-single 会造成较长的游戏刻，不提供事务原子性。两种模式都可能因中断、权限变化、材料不足或世界变化而留下部分结果。取消不会自动删除已完成部分。使用以下放置语义：
+A grid of 32 costs 32³ samples per block, giving a theoretical 16384 blocks per partition at the default sample limit. The effective grid list also depends on LittleTiles. The heap guard caps estimated plan memory at one sixteenth of the maximum JVM heap. Rule count, palette size and single-block complexity require changes to the formula when over budget. Available memory, storage, time and world boundaries still apply.
 
-- keep 使用 Numen 指令权限，只向空气放置，沿用 setblock keep，不扣材料。resume 跳过与草稿完全相同的位置，仅补空格。
-- append 和 fill 使用 Numen 放置授权及 LittleTiles 原生动作。append 有碰撞则拒绝；fill 裁剪已占部分。生存模式受材料限制。遇到复杂结构、变形块或非默认状态时停止。不要在玩家或生物所在处施工。
+## Placement and performance
 
-## 性能与限制
+- keep uses Numen command permissions and setblock keep on air without consuming inventory. resume skips identical cells and fills empty cells.
+- append requires free space. fill clips overlapping regions. Both use Numen placement permissions and native LittleTiles actions and can consume materials in survival. Unsupported structures and states are refused.
+- Neither write mode provides transactional rollback. Single mode can cause a long tick. Batched writes slow down as tick duration rises.
+- Background workers handle sampling, merging, draft edits, persistence and rendering. Worker counts adapt to CPU load, heap headroom and tick time. Conservative distance bounds allow octree subdivision for supported single solids. World access, game registries, permissions and block updates remain on the server thread.
 
-后台线程池按 CPU 使用率、JVM 堆余量和服务器平均刻耗时调整并行度。公式、按格分区、几何合并、草稿编辑、文件读写及四视图渲染使用后台工作线程。对有可靠距离界的单一实体做八叉细分，其他规则逐点计算。注册表、世界快照、授权、原生动作和回读由服务器线程处理。
+## Build and test
 
-输出网格上限 64，每轴最多 1024 格，包围盒最多 65536 格和 2^29 个采样点。每份设计最多 128 条规则、16384 个规则字符、262144 个合并盒，每格最多 1024 个盒。公式计划另有内存预算。超限时拆成独立草稿。低精度规则改变采样位置，不能减少最高网格的全部遍历开销。
-
-## 从源码构建
-
-需要 PowerShell 7 和 JDK 21 或更新版本。目标字节码为 Java 21。构建不下载游戏或第三方模组。可将上述模组、已映射的 Minecraft 客户端、NeoForge 客户端及 universal JAR 和对应运行依赖放在同一依赖目录。Numen 内嵌的 Minecraft 插件由脚本提取。
+Use PowerShell 7 and JDK 21 or later. The bytecode target is Java 21. Provide the three mod JARs, mapped Minecraft client, NeoForge client and universal JARs and matching runtime libraries in a flat dependency directory. The script extracts the embedded Numen Minecraft plugin.
 
 ```powershell
 ./build.ps1 -DependencyDir ./libs
 ```
 
-也可以通过环境变量 MINECRAFT_INSTANCE、MINECRAFT_LIBRARIES、MINECRAFT_PROFILE 提供实例目录、Maven 布局的游戏依赖根目录和版本 JSON 文件，再运行 `./build.ps1`。对应参数为 -Instance、-Libraries、-Profile。加 -Install 将 JAR 复制到指定实例并在缺失时安装默认配置。升级时保留用户配置，旧版 0.1.0 JAR 备份到构建输出目录。
+Alternatively set MINECRAFT_INSTANCE, MINECRAFT_LIBRARIES and MINECRAFT_PROFILE to the instance directory, Maven-layout library root and version JSON. The equivalent parameters are -Instance, -Libraries and -Profile. Run `./build.ps1` to compile, run tests and package. Add -Install to install into the specified instance. The installer backs up the previous bridge JAR and preserves existing configuration values.
 
-测试覆盖 Numen API 注册与技能、串并行结果一致性、几何合并、精度转换、提交预算、蓝图往返、预览图及篡改拒绝。完整游戏的指令权限、材料消耗、粒子、撤销和世界写入需要集成测试。公开发布时只打包源码或生成的桥接 JAR。不要上传整个运行目录或 build 目录。
+Offline tests cover Numen registration, skill delivery, geometry, grid conversion, configuration validation, project partitions, four-view image comparisons, blueprint round trips and digest checks. Verify permissions, materials, particles and world changes in a running game. Keep build output, third-party libraries, configuration and workspaces out of source releases.
 
-上游参考 [Numen](https://github.com/Dwinovo/minecraft-numen) 和 [LittleTiles](https://github.com/CreativeMD/LittleTiles/tree/1.21)。
+Upstream projects include [Numen](https://github.com/Dwinovo/minecraft-numen) and [LittleTiles](https://github.com/CreativeMD/LittleTiles/tree/1.21).

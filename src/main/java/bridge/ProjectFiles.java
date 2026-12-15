@@ -1,0 +1,238 @@
+package bridge;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Content-addressed project index. Only one partition needs to be resident while rendering. */
+final class ProjectFiles {
+    record Index(String id,Path dir,Plan.Spec bounds,List<String> ids,long blocks,long voxels,long boxes) {
+        Bridge.Report report(Studio studio,long placed) {
+            return new Bridge.Report(blocks,voxels,boxes,-1,placed,id,studio.relative(dir),
+                "parts="+ids.size()+" origin="+bounds.ox()+","+bounds.oy()+","+bounds.oz()+
+                " size="+bounds.sx()+"x"+bounds.sy()+"x"+bounds.sz()+" maxGrid="+bounds.grid()+
+                " writeMode="+(studio.limits.options.single()?"single":"batched"));
+        }
+    }
+    final Studio studio,parts;
+    final Path root;
+    private final Limits limits;
+    ProjectFiles(Studio studio) {
+        this.studio=studio; parts=new Studio(studio);
+        root=studio.root.resolve("projects"); limits=studio.limits;
+    }
+    private void checkParts(int n) {
+        if(limits.parts>0 && n>limits.parts) throw new IllegalArgumentException("maxProjectParts="+limits.parts+" exceeded");
+    }
+    private static boolean valid(String id) { return id.matches("[a-f0-9]{32}"); }
+    String list() throws IOException {
+        if(!Files.isDirectory(root)) return "";
+        try(var files=Files.list(root)) {
+            return String.join("\n",files.filter(f->valid(f.getFileName().toString()))
+                .sorted(Comparator.comparingLong((Path p)->p.toFile().lastModified()).reversed())
+                .limit(30).map(p->p.getFileName().toString()).toList());
+        }
+    }
+    Index open(String id) throws IOException {
+        if(!valid(id)) throw new IllegalArgumentException("Expected a 32-character project ID");
+        Path dir=root.resolve(id);
+        String text=Files.readString(dir.resolve("manifest.txt"));
+        if(!Studio.hash(text).startsWith(id)) throw new IOException("Project manifest changed");
+        for(String view:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(view+".png"))) throw new IOException("Missing render");
+        String[] lines=text.split("\n");
+        if(lines.length<2 || !lines[0].equals("LT-PROJECT-1")) throw new IOException("Bad manifest");
+        long[] m=Arrays.stream(lines[1].split(" ")).mapToLong(Long::parseLong).toArray();
+        if(m.length!=10 || m[7]<0 || m[8]<0 || m[9]<0) throw new IOException("Bad counts");
+        var s=new Plan.Spec(Math.toIntExact(m[0]),Math.toIntExact(m[1]),Math.toIntExact(m[2]),
+            Math.toIntExact(m[3]),Math.toIntExact(m[4]),Math.toIntExact(m[5]),Math.toIntExact(m[6]),"project");
+        var ids=List.copyOf(Arrays.asList(lines).subList(2,lines.length));
+        if(ids.stream().anyMatch(v->!valid(v))) throw new IOException("Invalid part ID");
+        return new Index(id,dir,s,ids,m[7],m[8],m[9]);
+    }
+
+    /** Validate on the worker before allowing world changes. Only single mode retains all geometry. */
+    Studio.Draft preflight(Index index) throws IOException {
+        checkParts(index.ids.size());
+        if(index.blocks==0) throw new IllegalArgumentException("Empty project");
+        boolean single=limits.options.single();
+        if(single && index.blocks>limits.options.singleLimit())
+            throw new IllegalArgumentException("singleMaxBlocks="+limits.options.singleLimit()+" exceeded. Select batched.");
+        long count=0,boxes=0,voxels=0,bytes=0;
+        var cells=new ArrayList<Plan.Cell>();
+        for(String id:index.ids) {
+            var d=parts.load(id);
+            count+=d.plan().cells().size(); boxes+=d.plan().boxes(); voxels+=d.plan().voxels();
+            if(single) for(var c:d.plan().cells()) {
+                if((bytes+=Limits.cost(c))>limits.memory) throw new IllegalArgumentException("Single-write memory budget exceeded. Select batched.");
+                cells.add(c);
+            }
+        }
+        if(count!=index.blocks||boxes!=index.boxes||voxels!=index.voxels) throw new IOException("Project count mismatch");
+        if(!single) return parts.load(index.ids.getFirst());
+        return new Studio.Draft(index.id,index.bounds,new Plan(List.copyOf(cells),voxels,Math.toIntExact(boxes)),index.dir,"");
+    }
+
+    static Plan.Spec[] bisect(Plan.Spec s) {
+        int x=s.sx(),y=s.sy(),z=s.sz();
+        if(x==1 && y==1 && z==1) throw new IllegalArgumentException("One cell exceeds the configured budget");
+        int dx=0,dy=0,dz=0;
+        if(x>=y && x>=z) dx=x/2; else if(y>=z) dy=y/2; else dz=z/2;
+        return new Plan.Spec[]{
+            new Plan.Spec(s.ox(),s.oy(),s.oz(),dx==0?x:dx,dy==0?y:dy,dz==0?z:dz,s.grid(),s.rules()),
+            new Plan.Spec(s.ox()+dx,s.oy()+dy,s.oz()+dz,x-dx,y-dy,z-dz,s.grid(),s.rules())};
+    }
+    private static boolean overlaps(Plan.Spec a,Plan.Spec b) {
+        return a.ox()<b.ox()+b.sx() && b.ox()<a.ox()+a.sx() &&
+            a.oy()<b.oy()+b.sy() && b.oy()<a.oy()+a.sy() &&
+            a.oz()<b.oz()+b.sz() && b.oz()<a.oz()+a.sz();
+    }
+    private static Plan.Spec union(Plan.Spec a,Plan.Spec b) {
+        if(a==null) return b;
+        int x=Math.min(a.ox(),b.ox()),y=Math.min(a.oy(),b.oy()),z=Math.min(a.oz(),b.oz());
+        return new Plan.Spec(x,y,z,Math.max(a.ox()+a.sx(),b.ox()+b.sx())-x,
+            Math.max(a.oy()+a.sy(),b.oy()+b.sy())-y,Math.max(a.oz()+a.sz(),b.oz()+b.sz())-z,
+            Math.max(a.grid(),b.grid()),"project");
+    }
+
+    final class Builder {
+        private final Deque<Plan.Spec> pending=new ArrayDeque<>();
+        private final List<String> ids=new ArrayList<>();
+        final Set<String> materials=new LinkedHashSet<>();
+        private final CompletableFuture<Index> result=new CompletableFuture<>();
+        private Plan.Spec whole;
+        private volatile Workers.Batch active;
+        volatile boolean paused,cancelled;
+        volatile int finished;
+        private long blocks,voxels,boxes;
+        private Preview[] frames;
+
+        void cancel() {
+            cancelled=true;
+            var b=active;
+            if(b!=null) b.cancel();
+        }
+        void pause(boolean value) {
+            paused=value;
+            var b=active;
+            if(b!=null) b.paused=value;
+        }
+        private void check() { if(cancelled) throw new CancellationException(); }
+        private void init() {
+            frames=new Preview[4];
+            for(int i=0;i<4;i++) frames[i]=new Preview(whole,i);
+        }
+        CompletableFuture<Index> stage(Plan.Spec spec) {
+            whole=spec; pending.push(spec);
+            next();
+            return result;
+        }
+        private void next() {
+            if(paused&&!cancelled) {
+                CompletableFuture.delayedExecutor(100,TimeUnit.MILLISECONDS).execute(this::next);
+                return;
+            }
+            Workers.async(()->{
+                check();
+                if(frames==null) { whole.bounds(limits); init(); }
+                while(!pending.isEmpty()) {
+                    var s=pending.pop();
+                    try { s.check(limits); return s; }
+                    catch(Limits.PartitionFull full) { split(s,full); }
+                }
+                return (Plan.Spec)null;
+            }).whenComplete((s,error)->{
+                if(error!=null) { result.completeExceptionally(error); return; }
+                if(s==null) { finish(); return; }
+                active=new Workers.Batch(s,whole,limits);
+                if(cancelled) active.cancel();
+                active.paused=paused;
+                active.future.thenCompose(plan->{
+                    check();
+                    if(plan.cells().isEmpty()) return CompletableFuture.<Studio.Draft>completedFuture(null);
+                    return parts.save(s,plan);
+                }).thenCompose(this::include).whenComplete((unused,err)->{
+                    try {
+                        check();
+                        if(err!=null) {
+                            Throwable why=err;
+                            while(why instanceof CompletionException) why=why.getCause();
+                            if(why instanceof Limits.PartitionFull full) split(s,full);
+                            else { result.completeExceptionally(why); return; }
+                        }
+                        next();
+                    } catch(Exception failure) { result.completeExceptionally(failure); }
+                });
+            });
+        }
+        private void split(Plan.Spec s,Limits.PartitionFull reason) {
+            if(s.sx()==1&&s.sy()==1&&s.sz()==1) throw reason;
+            var children=bisect(s);
+            pending.push(children[1]); pending.push(children[0]);
+        }
+
+        CompletableFuture<Index> assemble(String input) {
+            return Workers.async(()->Studio.io(()->{
+                String[] refs=input.strip().split("[,\\s]+");
+                checkParts(refs.length);
+                var bounds=new ArrayList<Plan.Spec>();
+                for(String id:refs) {
+                    check();
+                    var d=studio.load(id);
+                    if(d.plan().cells().isEmpty()) throw new IllegalArgumentException("Empty draft");
+                    for(var other:bounds) if(overlaps(d.spec(),other))
+                        throw new IllegalArgumentException("Draft bounds overlap. Combine overlapping drafts first.");
+                    whole=union(whole,d.spec()); bounds.add(d.spec());
+                }
+                init();
+                return refs;
+            })).thenCompose(refs->{
+                CompletableFuture<Void> chain=CompletableFuture.completedFuture(null);
+                for(String id:refs) chain=chain.thenCompose(v->Workers.async(()->Studio.io(()->{
+                    check(); return studio.load(id);
+                }))).thenCompose(d->parts.save(d.spec(),d.plan())).thenCompose(this::include);
+                return chain.thenCompose(v->publish());
+            });
+        }
+        private CompletableFuture<Void> include(Studio.Draft d) {
+            check();
+            if(d==null) return CompletableFuture.completedFuture(null);
+            checkParts(ids.size()+1);
+            ids.add(d.id());
+            for(var cell:d.plan().cells()) materials.addAll(cell.parts().keySet());
+            blocks+=d.plan().cells().size(); voxels=Math.addExact(voxels,d.plan().voxels()); boxes+=d.plan().boxes();
+            var work=new CompletableFuture<?>[4];
+            for(int i=0;i<4;i++) {
+                var frame=frames[i];
+                work[i]=Workers.async(()->{check();frame.include(d.plan());return true;});
+            }
+            return CompletableFuture.allOf(work).thenRun(()->finished++);
+        }
+        private void finish() {
+            publish().whenComplete((index,error)->{
+                if(error==null) result.complete(index); else result.completeExceptionally(error);
+            });
+        }
+        private CompletableFuture<Index> publish() {
+            return Workers.async(()->Studio.io(()->{
+                check();
+                String text="LT-PROJECT-1\n"+whole.ox()+" "+whole.oy()+" "+whole.oz()+" "+
+                    whole.sx()+" "+whole.sy()+" "+whole.sz()+" "+whole.grid()+" "+blocks+" "+voxels+" "+boxes+"\n"+String.join("\n",ids);
+                String id=Studio.hash(text).substring(0,32);
+                Files.createDirectories(root);
+                var target=root.resolve(id);
+                if(!Files.exists(target)) {
+                    var dir=Files.createTempDirectory(root,".render-");
+                    Files.writeString(dir.resolve("manifest.txt"),text);
+                    for(int i=0;i<4;i++) {
+                        check();
+                        frames[i].finish(whole,dir.resolve(Preview.ListHolder.VIEWS[i]+".png"),i,blocks,boxes);
+                    }
+                    Files.move(dir,target,StandardCopyOption.ATOMIC_MOVE);
+                }
+                frames=null; active=null;
+                return open(id);
+            }));
+        }
+    }
+}

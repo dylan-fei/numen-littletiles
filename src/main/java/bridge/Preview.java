@@ -32,7 +32,7 @@ final class Preview {
         return points;
     }
 
-    private Preview(Plan.Spec s,int view) {
+    Preview(Plan.Spec s,int view) {
         mx=s.ox()+s.sx()*.5; my=s.oy()+s.sy()*.5; mz=s.oz()+s.sz()*.5;
         double yaw=view==0?.68:view==1?Math.PI+.68:0;
         double tilt=view==2?Math.PI/2:view==3?0:.52;
@@ -88,19 +88,25 @@ final class Preview {
     }
     static void render(Plan.Spec spec,Plan model,Path file,int view) throws IOException {
         Preview p=new Preview(spec,view);
+        p.include(model);
+        p.finish(spec,file,view,model.cells().size(),model.boxes());
+    }
+    void include(Plan model) {
         var palette=new HashMap<String,Integer>();
         for(var cell:model.cells()) cell.parts().forEach((name,boxes)->{
             int rgb=palette.computeIfAbsent(name,Preview::color);
-            for(var box:boxes) p.draw(cell,box,rgb);
+            for(var box:boxes) draw(cell,box,rgb);
         });
-        Graphics2D g=p.img.createGraphics();
+    }
+    void finish(Plan.Spec spec,Path file,int view,long cells,long boxes) throws IOException {
+        Graphics2D g=img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setFont(new Font(Font.MONOSPACED,Font.BOLD,16));
         g.setColor(Color.WHITE);
         g.drawString("LITTLE TILES   /   "+ListHolder.VIEWS[view].toUpperCase(Locale.ROOT),24,31);
-        g.drawString(spec.sx()+" x "+spec.sy()+" x "+spec.sz()+"    "+model.cells().size()+" BLOCKS    "+model.boxes()+" BOXES",24,H-20);
+        g.drawString(spec.sx()+" x "+spec.sy()+" x "+spec.sz()+"    "+cells+" BLOCKS    "+boxes+" BOXES",24,H-20);
         g.dispose();
-        if(!ImageIO.write(p.img,"png",file.toFile())) throw new IOException("PNG writer unavailable");
+        if(!ImageIO.write(img,"png",file.toFile())) throw new IOException("PNG writer unavailable");
     }
     static final class ListHolder { static final String[] VIEWS={"front","back","top","elevation"}; }
 }

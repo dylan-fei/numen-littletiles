@@ -17,27 +17,35 @@ final class Studio {
             return Math.min(total,Math.max(1,batch/(mspt>=48?4:mspt>=40?2:1)));
         }
         static Options load(Path config) throws IOException {
-            Properties p=new Properties();
-            if (Files.exists(config)) try(var in=Files.newInputStream(config)) { p.load(in); }
-            String mode=p.getProperty("writeMode","batched").strip();
-            if (!mode.equals("single")&&!mode.equals("batched")) throw new IOException("writeMode must be single or batched");
-            return new Options(mode.equals("single"),number(p,"blocksPerTick",4,1,128),
-                number(p,"microsPerTick",1800,100,10000),number(p,"singleMaxBlocks",512,1,4096));
+            try { return Limits.read(config).options; }
+            catch(IllegalArgumentException ex) { throw new IOException(ex); }
         }
-        private static int number(Properties p,String key,int fallback,int min,int max) {
-            int n=Integer.parseInt(p.getProperty(key,""+fallback).strip());
-            if (n<min||n>max) throw new IllegalArgumentException(key+" outside "+min+".."+max);
-            return n;
+        static Options parse(Properties p) {
+            String mode=p.getProperty("writeMode","batched").strip();
+            if(!mode.equals("single")&&!mode.equals("batched")) throw new IllegalArgumentException("writeMode must be single or batched");
+            return new Options(mode.equals("single"),Limits.value(p,"blocksPerTick",4,1,128),
+                Limits.value(p,"microsPerTick",1800,100,10000),Limits.value(p,"singleMaxBlocks",512,1,4096));
         }
     }
+    final boolean part;
+    final Limits limits;
     final Path root,config,base;
     final String dimension;
     Studio(Path base,UUID owner,UUID companion,String dimension) {
+        this(base,owner,companion,dimension,Limits.DEFAULT);
+    }
+    Studio(Path base,UUID owner,UUID companion,String dimension,Limits limits) {
+        this.limits=limits;
+        part=false;
         this.dimension=dimension;
         this.base=base;
         config=base.resolve("config/numen-littletiles.properties");
         root=base.resolve("numen-littletiles-workspaces").resolve(hash(owner+"/"+companion).substring(0,24))
             .resolve(hash(dimension).substring(0,16));
+    }
+    Studio(Studio parent) {
+        part=true; limits=parent.limits; base=parent.base; config=parent.config;
+        root=parent.root.resolve("parts"); dimension=parent.dimension;
     }
     String relative(Path path) { return base.relativize(path).toString().replace('\\','/'); }
     static String hash(String text) {
@@ -60,7 +68,11 @@ final class Studio {
     }
     CompletableFuture<Draft> save(Plan.Spec s,Plan plan) {
         return Workers.async(()->io(()->{
-            Files.createDirectories(root.resolve("imports"));
+            s.check(limits);
+            long cost=0;
+            for(var c:plan.cells()) cost+=Limits.cost(c);
+            limits.checkCounts(plan.boxes(),cost);
+            Files.createDirectories(part?root:root.resolve("imports"));
             Path temp=Files.createTempDirectory(root,".render-");
             MessageDigest sha=sha();
             try(var out=new DataOutputStream(new BufferedOutputStream(new DigestOutputStream(
@@ -82,13 +94,19 @@ final class Studio {
                     }
                 }
             }
+            if(Files.size(temp.resolve("model.bin"))>limits.modelBytes) {
+                Files.delete(temp.resolve("model.bin")); Files.delete(temp);
+                throw new Limits.PartitionFull("maxModelMiB exceeded");
+            }
             String digest=HexFormat.of().formatHex(sha.digest());
             String id=digest.substring(0,32);
+            if(part) return new Draft(id,s,plan,temp,"");
             String info=summary(s,plan);
             Files.writeString(temp.resolve("design.txt"),dimension+"\n"+s+"\n"+digest+"\n"+info);
             Files.writeString(temp.resolve("blueprint.snbt"),Blueprint.export(s,plan).toString());
             return new Draft(id,s,plan,temp,info);
         })).thenCompose(d->{
+            if(part) return Workers.async(()->io(()->publish(d)));
             var frames=new CompletableFuture<?>[4];
             for(int i=0;i<frames.length;i++) {
                 int v=i;
@@ -107,11 +125,13 @@ final class Studio {
         }
         if (Files.exists(d.dir)) {
             // Only the private scratch files of this render are discarded.
-            for(String v:Preview.ListHolder.VIEWS) Files.delete(d.dir.resolve(v+".png"));
-            Files.delete(d.dir.resolve("model.bin")); Files.delete(d.dir.resolve("design.txt"));
-            Files.delete(d.dir.resolve("blueprint.snbt")); Files.delete(d.dir);
+            if(!part) for(String v:Preview.ListHolder.VIEWS) Files.delete(d.dir.resolve(v+".png"));
+            Files.delete(d.dir.resolve("model.bin")); if(!part) Files.delete(d.dir.resolve("design.txt"));
+            if(!part) Files.delete(d.dir.resolve("blueprint.snbt"));
+            Files.delete(d.dir);
             verify(dest,d.id);
         }
+        if(part) return new Draft(d.id,d.spec,d.plan,dest,"");
         Path index=Files.createTempFile(root,".index-",".tmp");
         Files.writeString(index,d.id);
         Files.move(index,root.resolve(signature(d.spec)+".ref"),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
@@ -119,11 +139,11 @@ final class Studio {
     }
     private void verify(Path dir,String id) throws IOException {
         Path model=dir.resolve("model.bin");
-        if (Files.size(model)>67108864) throw new IOException("Model too large");
+        if (Files.size(model)>limits.modelBytes) throw new IOException("Model too large");
         MessageDigest digest=sha();
         try(var in=new DigestInputStream(Files.newInputStream(model),digest)) { in.transferTo(OutputStream.nullOutputStream()); }
         if(!HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Draft changed. Render again.");
-        for(String v:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(v+".png"))) throw new IOException("Missing preview");
+        if(!part) for(String v:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(v+".png"))) throw new IOException("Missing preview");
     }
     Draft lookup(Plan.Spec spec) throws IOException {
         Path path=root.resolve(signature(spec)+".ref");
@@ -134,21 +154,23 @@ final class Studio {
     }
     Draft load(String id) throws IOException {
         Path dir=folder(id);
-        if (Files.size(dir.resolve("model.bin"))>67108864) throw new IOException("Model too large");
-        for (var v:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(v+".png"))) throw new IOException("Missing preview");
+        if (Files.size(dir.resolve("model.bin"))>limits.modelBytes) throw new IllegalArgumentException("maxModelMiB="+(limits.modelBytes>>20)+" exceeded");
+        if(!part) for (var v:Preview.ListHolder.VIEWS) if(!Files.isRegularFile(dir.resolve(v+".png"))) throw new IOException("Missing preview");
         var digest=sha();
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest)))) {
             if (!in.readUTF().equals("LT-STUDIO-1") || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
             var s=new Plan.Spec(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readUTF());
-            s.check();
-            int n=in.readInt(), count=0,voxels=0,prev=-1;
+            s.check(limits);
+            long voxels=0,cost=0;
+            Set<String> palette=new HashSet<>();
+            int n=in.readInt(), count=0,prev=-1;
             if(n<0||n>s.volume()) throw new IOException("Invalid cell count");
             List<Plan.Cell> cells=new ArrayList<>();
             for(int i=0;i<n;i++) {
                 int x=in.readInt(),y=in.readInt(),z=in.readInt(),g=in.readInt(),m=in.readInt();
                 int index=((y-s.oy())*s.sz()+z-s.oz())*s.sx()+x-s.ox();
                 if(x<s.ox()||x>=s.ox()+s.sx()||y<s.oy()||y>=s.oy()+s.sy()||z<s.oz()||z>=s.oz()+s.sz()||
-                   index<=prev||g!=s.grid()||m<1||m>128) throw new IOException("Invalid cell");
+                   index<=prev||g!=s.grid()||m<1||m>limits.materials) throw new IOException("Invalid cell");
                 prev=index;
                 var parts=new LinkedHashMap<String,List<Plan.Box>>();
                 int perCell=0;
@@ -156,7 +178,9 @@ final class Studio {
                     String material=in.readUTF();
                     int size=in.readInt();
                     if(material.length()>192 || !material.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")||parts.containsKey(material)
-                        ||size<1||size>1024||(perCell+=size)>1024||(count+=size)>262144) throw new IOException("Invalid material or count");
+                        ||size<1||size>limits.perCell||(perCell+=size)>limits.perCell||(count+=size)>limits.boxes)
+                        throw new IllegalArgumentException("Invalid model or maxBoxes="+limits.boxes+" maxBoxesPerBlock="+limits.perCell+" exceeded");
+                    if(palette.add(material)&&palette.size()>limits.materials) throw new IllegalArgumentException("maxMaterials="+limits.materials+" exceeded");
                     var boxes=new ArrayList<Plan.Box>();
                     for(int k=0;k<size;k++) {
                         var b=new Plan.Box(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),
@@ -168,11 +192,12 @@ final class Studio {
                     parts.put(material,boxes);
                 }
                 var cell=Plan.cell(x,y,z,g,parts);
+                limits.checkCounts(count,cost+=Limits.cost(cell));
                 voxels+=cell.voxels(); cells.add(cell);
             }
             if(in.read()!=-1 || !HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Draft changed. Render again.");
             var plan=new Plan(List.copyOf(cells),voxels,count);
-            return new Draft(id,s,plan,dir,summary(s,plan));
+            return new Draft(id,s,plan,dir,part?"":summary(s,plan));
         }
     }
     String list() throws IOException {
@@ -184,13 +209,13 @@ final class Studio {
         }
     }
     static String summary(Plan.Spec s,Plan model) {
-        var palette=new TreeMap<String,Integer>();
+        var palette=new TreeMap<String,Long>();
         int w=Math.min(36,s.sx()*s.grid()),h=Math.min(18,s.sy()*s.grid());
         char[][] rows=new char[h][w];
         for(char[] row:rows) Arrays.fill(row,'.');
         for(var c:model.cells()) for(var entry:c.parts().entrySet()) {
             for(var b:entry.getValue()) {
-                palette.merge(entry.getKey(),b.volume(),Integer::sum);
+                palette.merge(entry.getKey(),(long)b.volume(),Long::sum);
                 int x=(c.x()-s.ox())*c.grid(),y=(c.y()-s.oy())*c.grid();
                 int width=s.sx()*c.grid(),height=s.sy()*c.grid();
                 for(int j=(y+b.y())*h/height;j<=(y+b.v()-1)*h/height;j++)

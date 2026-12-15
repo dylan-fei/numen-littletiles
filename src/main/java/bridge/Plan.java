@@ -6,7 +6,7 @@ import java.util.function.BooleanSupplier;
 import java.util.concurrent.CancellationException;
 
 /** Pure geometry. No game objects or calls from worker threads. */
-record Plan(List<Cell> cells, int voxels, int boxes) {
+record Plan(List<Cell> cells, long voxels, int boxes) {
     record Rule(String material, int grid, Expression.Node predicate) {}
     record Cell(int x, int y, int z, int grid, Map<String,List<Box>> parts,
                 int voxels, int boxes, String command) {}
@@ -16,24 +16,31 @@ record Plan(List<Cell> cells, int voxels, int boxes) {
     }
     record Spec(int ox,int oy,int oz,int sx,int sy,int sz,int grid,String rules) {
         int volume() { return sx*sy*sz; }
-        void check() {
-            if (grid<1 || grid>64 || Integer.bitCount(grid)!=1 ||
-                sx<1 || sy<1 || sz<1 || sx>1024 || sy>1024 || sz>1024 ||
-                volume()>65536 || (long)volume()*grid*grid*grid>536870912L)
-                throw new IllegalArgumentException("Limit: axes 1..1024, 65536 cells, 2^29 samples, power-of-two grid <=64");
-            if (Math.abs((long)ox)+sx>30000000 || Math.abs((long)oz)+sz>30000000 || Math.abs((long)oy)>30000000)
+        void check(Limits l) {
+            bounds(l);
+            if(sx>l.axis||sy>l.axis||sz>l.axis || (long)sx*sy>l.capacity(grid)/sz)
+                throw new Limits.PartitionFull("maxAxis="+l.axis+" maxBlocks="+l.blocks+" maxSamples="+l.samples+
+                    " effective cells="+l.capacity(grid)+". Use project.stage.");
+        }
+        void bounds(Limits l) {
+            if(grid<1||grid>l.grid||Integer.bitCount(grid)!=1||l.capacity(grid)<1)
+                throw new IllegalArgumentException("Grid unavailable under maxGrid="+l.grid+" maxSamples="+l.samples);
+            if(sx<1||sy<1||sz<1||sx>60000000||sy>60000000||sz>60000000)
+                throw new IllegalArgumentException("Invalid dimensions");
+            if (ox< -30000000 || (long)ox+sx>30000000 || oz< -30000000 || (long)oz+sz>30000000 || Math.abs((long)oy)>30000000)
                 throw new IllegalArgumentException("Coordinates out of range");
-            if (rules.isBlank() || rules.length()>16384) throw new IllegalArgumentException("Expected 1..16384 characters");
+            if (rules.isBlank() || rules.length()>l.chars) throw new IllegalArgumentException("Expected 1.."+l.chars+" rule characters");
         }
     }
 
-    static List<Rule> compile(Spec s) {
-        s.check();
+    static List<Rule> compile(Spec s,Limits l) {
+        s.check(l);
+        Set<String> materials=new HashSet<>();
         var rules = new ArrayList<Rule>();
         for (String part : s.rules.split(";", -1)) {
             String[] pair = part.split("=", 2);
-            if (pair.length != 2 || rules.size() >= 128)
-                throw new IllegalArgumentException("Expected 1..128 material[@grid]=condition rules");
+            if (pair.length != 2 || rules.size() >= l.rules)
+                throw new IllegalArgumentException("Expected 1.."+l.rules+" material[@grid]=condition rules");
             String[] fields = pair[0].strip().split("@",-1);
             String id = fields[0];
             if (!id.contains(":")) id = "minecraft:" + id;
@@ -41,16 +48,17 @@ record Plan(List<Cell> cells, int voxels, int boxes) {
                 throw new IllegalArgumentException("Bad block id: " + id);
             int g = fields.length==1 ? s.grid : Integer.parseInt(fields[1]);
             if (g<=0 || s.grid%g!=0) throw new IllegalArgumentException("Rule grid must divide output grid");
-            rules.add(new Rule(id,g,Expression.compile(pair[1])));
+            if(materials.add(id)&&materials.size()>l.materials) throw new IllegalArgumentException("maxMaterials="+l.materials+" exceeded");
+            rules.add(new Rule(id,g,Expression.compile(pair[1],l)));
         }
         return List.copyOf(rules);
     }
 
     // One independent world cell, retaining the center of the entire design.
-    static Cell render(Spec s,List<Rule> rules,int index,BooleanSupplier stopped) {
+    static Cell render(Spec s,Spec whole,List<Rule> rules,int index,BooleanSupplier stopped,Limits l) {
         int i=index%s.sx,k=index/s.sx%s.sz,j=index/s.sx/s.sz,g=s.grid;
         int wx=s.ox+i, wy=s.oy+j, wz=s.oz+k;
-        double x0=i-s.sx*.5, y0=j-s.sy*.5, z0=k-s.sz*.5;
+        double x0=wx-whole.ox-whole.sx*.5,y0=wy-whole.oy-whole.sy*.5,z0=wz-whole.oz-whole.sz*.5;
         var candidates = new ArrayList<Rule>();
         for (Rule rule : rules) {
             int classification = rule.predicate.classify(x0,y0,z0,1);
@@ -64,7 +72,7 @@ record Plan(List<Cell> cells, int voxels, int boxes) {
         String[] field = new String[g*g*g];
         if(candidates.size()==1 && candidates.getFirst().grid==g && candidates.getFirst().predicate instanceof Geometry.Solid solid) {
             subdivide(field,g,0,0,0,g,x0,y0,z0,solid,candidates.getFirst().material,stopped);
-            return cell(wx,wy,wz,g,merge(field,g));
+            return cell(wx,wy,wz,g,merge(field,g,l));
         }
         for (int y=0; y<g; y++) {
             if (stopped.getAsBoolean()) throw new CancellationException();
@@ -78,7 +86,7 @@ record Plan(List<Cell> cells, int voxels, int boxes) {
                 }
             }
         }
-        return cell(wx,wy,wz,g,merge(field,g));
+        return cell(wx,wy,wz,g,merge(field,g,l));
     }
 
     // Eight children only at an uncertain boundary. An arbitrary expression has no such guarantee.
@@ -120,25 +128,26 @@ record Plan(List<Cell> cells, int voxels, int boxes) {
     // Reference path for deterministic tests.
     static Plan sample(int ox,int oy,int oz,int sx,int sy,int sz,int grid,String rules,Consumer<String> check) {
         Spec s=new Spec(ox,oy,oz,sx,sy,sz,grid,rules);
-        var program=compile(s);
+        var program=compile(s,Limits.DEFAULT);
         program.forEach(r->check.accept(r.material));
         var cells=new ArrayList<Cell>();
         int count=0, boxes=0;
         for (int i=0;i<s.volume();i++) {
-            var c=render(s,program,i,()->false);
+            var c=render(s,s,program,i,()->false,Limits.DEFAULT);
             if (c!=null) { cells.add(c); count+=c.voxels; boxes+=c.boxes; }
         }
         return new Plan(List.copyOf(cells),count,boxes);
     }
 
     // Expand a run into a rectangle then a cuboid. Consume each voxel once.
-    static Map<String,List<Box>> merge(String[] field, int g) {
+    static Map<String,List<Box>> merge(String[] field, int g) { return merge(field,g,Limits.DEFAULT); }
+    static Map<String,List<Box>> merge(String[] field, int g,Limits l) {
         var result = new LinkedHashMap<String,List<Box>>();
         int count = 0;
         for (int y=0; y<g; y++) for (int z=0; z<g; z++) for (int x=0; x<g; x++) {
             String id = field[(y*g+z)*g+x];
             if (id==null) continue;
-            if (++count > 1024) throw new IllegalArgumentException("Over 1024 boxes in one block");
+            if (++count > l.perCell) throw new IllegalArgumentException("maxBoxesPerBlock="+l.perCell+" exceeded");
             int u=x+1, v=y+1, w=z+1;
             while (u<g && id.equals(field[(y*g+z)*g+u])) u++;
             rows: while (w<g) {

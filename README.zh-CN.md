@@ -1,0 +1,120 @@
+# Numen × LittleTiles
+
+[English](README.md) · 简体中文
+
+NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
+
+## 兼容版本与安装
+
+目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5（含 numen_minecraft）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
+
+## 快速开始
+
+使用同一个伙伴，先在 Numen ApiSearch 查询 `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`，使用 Lua 执行 `print(littletiles.formula.limits())` 查看生效限制，再使用 `print(littletiles.formula.grids())`。模组随包提供 [Agent 技能](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md)。每段程序首次调用时还会通过非紧急事件发送正文。
+
+下面的例子只生成草稿。选择目标最小角和受支持的精度。
+
+```lua
+local w = littletiles.workspace
+local d = w.stage(0,80,0,3,3,3,16,"gold_block@8=sphere(.6);glass=shell(.15,sphere(1.3))")
+print(d.id, d.folder, d.details)
+```
+
+查看返回目录里的 front.png、back.png、top.png 和 elevation.png。渲染使用深度缓冲和近似颜色，玻璃按不透明处理。使用 `w.inspect(id)` 获取文字轮廓和材料分布，或用 `w.project(id)` 向附近主人短暂显示粒子采样点。检查现场和设计，通过后再单独执行以下程序。将占位符换成完整的草稿编号。
+
+```lua
+local w = littletiles.workspace
+local id = "REVIEWED_DRAFT_ID"
+print(w.commit(id, "keep"))
+```
+
+草稿保存在游戏目录的 `numen-littletiles-workspaces/`，按拥有者、伙伴、世界目录和维度隔离。目录名称使用摘要。模型编号取模型 SHA-256 的前 128 位，提交时重新验证。草稿长期保留，移动世界目录会改变工作区定位。模型文件和图片不要手工覆盖，外部蓝图放在工作区的 imports 子目录内。
+
+## 大型项目
+
+`littletiles.project.stage` 接受与草稿相同的八个参数。系统按最长轴自动切分，保留统一模型中心，按分区保存几何并渲染整个项目。以下示例只创建项目。
+
+```lua
+local p = littletiles.project
+local d = p.stage(0,80,0,100,8,100,8,"stone=y < -3")
+print(d.id,d.folder,d.details)
+```
+
+- `project.assemble('编号一,编号二')` 按世界坐标组装包围盒互不相交的草稿，支持混合精度。
+- `project.list()` 和 `project.inspect(id)` 可找回编号并查看尺寸、统计与四视图位置。
+- 核对预览和建造授权后，再单独执行 `littletiles.project.commit(id,'keep')`。支持 keep、resume、append、fill。分批提交按分区读取并预检现场，单次提交的 singleMaxBlocks 对整个项目生效。保持施工区加载，已写入的分区不会自动回滚。项目没有整项撤销，keep 中断后可用 resume 补空格。使用 workspace.control 查看进度、暂停、继续或取消。
+- 草稿和项目编号分别使用。项目清单位于 projects，分区位于 parts。默认不限制分区数，仍需足够的磁盘、内存与计算时间。
+
+## 接口
+
+| Lua 函数 | 行为 |
+|---|---|
+| `formula.grids()` | 返回 LittleTiles 启用且桥接支持的网格 |
+| `workspace.stage(x,y,z,w,h,d,grid,rules)` | 不检查现场，只保存、渲染草稿 |
+| `formula.preview(...)` | 同样的八个参数，生成草稿并统计不可用格 |
+| `formula.build(...)` | 兼容接口，要求已预览完全相同的参数，按 keep 提交 |
+| `workspace.list()`、`inspect(id)` | 列出最近 30 个草稿，或读取指定草稿 |
+| `workspace.combine(a,b,op)` | 世界坐标下组合两个草稿，输出新的草稿 |
+| `workspace.transform(id,x,y,z,op)` | 复制到新最小角，支持 move、right、left、mirror_x、mirror_z |
+| `workspace.blueprint(file,x,y,z)` | 导入 imports 中普通未染色的 LittleGroup SNBT 并渲染 |
+| `workspace.project(id)` | 显示临时粒子，不写方块 |
+| `workspace.commit(id,mode)` | 明确选择草稿和放置模式后提交 |
+| `workspace.control(op)` | status、pause、resume、cancel，作用于当前伙伴 |
+| `workspace.undo(id)` | 尝试撤销当前会话最近一次仍未被改动的提交，重新检查权限 |
+
+各函数位于 `littletiles` 下。长任务使用 Numen 的任务槽，避免同一伙伴同时启动两个长任务。提交会重新读取区块、边界和目标内容。blocked=-1 表示没有检查现场。返回的 placed 为实际修改的格数。检查关键位置的 content.tiles 和实际通行空间。撤销记录只保留在内存中，不能跨重启使用。
+
+### 设计与组合
+
+局部坐标 x、y、z 以整个包围盒中心为原点，单位为方块。Y 朝上，正轴沿世界坐标。微格中心采样。r 为三维半径。规则按顺序首个非零命中，未命中留空。材质使用默认方块 ID，省略命名空间时为 minecraft。可写 `stone@8=box(2,1,2);gold_block=sphere(1.2)` 在 16 格网格内混用 8 格采样，规则精度必须整除输出精度。
+
+支持算术、比较、逻辑短路、pi、abs、sin、cos、sqrt、floor、ceil、exp、min、max、atan2。^ 表示幂。角度用弧度。几何函数接受数字字面量作为尺寸，形状可嵌套。
+
+- sphere(r)、box(w,h,d)、cylinder(r,h)、cone(r,h)、ellipsoid(rx,ry,rz)、torus(R,r)、arch(r,厚度,深度)、wedge(w,h,d)、polygon(边数,内切半径,高度)、spiral(半径,螺距,管半径)。
+- move(dx,dy,dz,形状)、turn(绕Y轴弧度,形状)、mirror(轴序号,形状)、repeat(x周期,y周期,z周期,形状)、extrude(高度,水平截面)、shell(厚度,形状)。shell 支持球、盒、圆柱和环体。
+- union 保留重叠处左材质，append 禁止重叠，overwrite 优先右侧，subtract 从左侧扣除右侧，intersect 保留交集，replace 只替换相交区域的材质。以上只编辑草稿。
+- 每份草稿导出 blueprint.snbt。仅支持普通轴对齐长方体子集。斜面与曲面使用微格近似，不支持原生变形盒、动态结构、染色和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
+
+### 提交策略
+
+在游戏的 `config/numen-littletiles.properties` 使用[配置样例](numen-littletiles.properties)。每次任务开始时重新读取。已有任务保留启动时的几何与写入参数，maxWorkers 为共享线程池设置。配置样例逐项列有中英注释、单位和可选范围。
+
+| 设置 | 默认 | 意义 |
+|---|---|---|
+| writeMode | batched | batched 分批放置，single 在检查与授权完成后同一游戏刻写入 |
+| blocksPerTick | 4 | 分批模式单任务每刻块数上限，随刻耗时降速 |
+| microsPerTick | 1800 | 分批软时间预算，无法抢占单次原生调用 |
+| singleMaxBlocks | 512 | 一次写入上限，超出则拒绝，可设 1 到 4096 |
+| maxAxis / maxBlocks / maxSamples | 1024 / 65536 / 536870912 | 每个草稿或分区的单轴长度、含空气体积、采样点数 |
+| maxGrid / maxWorkers | 64 / 12 | 输出精度上限和所有伙伴共享的计算线程上限 |
+| maxRules / maxMaterials | 128 / 128 | 条件条数与去重后的材质数 |
+| maxRuleChars / maxExpressionTokens | 16384 / 128 | 规则总字符数与每个条件的运算符、分隔符数量 |
+| maxBoxes / maxBoxesPerBlock | 262144 / 1024 | 合并后的总盒数和单个方块的盒数 |
+| maxExistingBoxes | 2048 | 检查已有容器时单格可读的盒数 |
+| maxPlanMiB / maxModelMiB / maxImportMiB | 64 / 64 / 16 | 计划估算内存、单个持久化模型、蓝图导入大小 |
+| maxProjectParts | 0 | 每个项目的非空分区数，0 表示不设固定上限 |
+
+single 会造成较长的游戏刻，不提供事务原子性。两种模式都可能因中断、权限变化、材料不足或世界变化而留下部分结果。取消不会自动删除已完成部分。使用以下放置语义：
+
+- keep 使用 Numen 指令权限，只向空气放置，沿用 setblock keep，不扣材料。resume 跳过与草稿完全相同的位置，仅补空格。
+- append 和 fill 使用 Numen 放置授权及 LittleTiles 原生动作。append 有碰撞则拒绝；fill 裁剪已占部分。生存模式受材料限制。遇到复杂结构、变形块或非默认状态时停止。不要在玩家或生物所在处施工。
+
+## 性能与限制
+
+后台线程池按 CPU 使用率、JVM 堆余量和服务器平均刻耗时调整并行度。公式、按格分区、几何合并、草稿编辑、文件读写及四视图渲染使用后台工作线程。对有可靠距离界的单一实体做八叉细分，其他规则逐点计算。注册表、世界快照、授权、原生动作和回读由服务器线程处理。
+
+以 `formula.limits()` 返回值为准。可用精度取 LittleTiles 已启用网格和配置的交集。每格按输出精度的三次方计费。默认精度 32 时单份可容纳 16384 格。实际还受盒数及内存限制。单格过复杂、规则过多时应简化设计。一个材质可写多条规则；一次命中多个相邻微格可能只需保存一个长方体。低精度规则改变采样位置，不能减少最高网格的全部遍历开销。
+
+## 从源码构建
+
+需要 PowerShell 7 和 JDK 21 或更新版本。目标字节码为 Java 21。构建不下载游戏或第三方模组。可将上述模组、已映射的 Minecraft 客户端、NeoForge 客户端及 universal JAR 和对应运行依赖放在同一依赖目录。Numen 内嵌的 Minecraft 插件由脚本提取。
+
+```powershell
+./build.ps1 -DependencyDir ./libs
+```
+
+也可以通过环境变量 MINECRAFT_INSTANCE、MINECRAFT_LIBRARIES、MINECRAFT_PROFILE 提供实例目录、Maven 布局的游戏依赖根目录和版本 JSON 文件，再运行 `./build.ps1`。对应参数为 -Instance、-Libraries、-Profile。加 -Install 将 JAR 复制到指定实例并在缺失时安装默认配置。升级时保留用户配置，旧版桥接 JAR 备份到构建输出目录。
+
+测试覆盖 Numen API 注册与技能、串并行结果一致性、几何合并、精度转换、提交预算、蓝图往返、预览图及篡改拒绝。完整游戏的指令权限、材料消耗、粒子、撤销和世界写入需要集成测试。公开发布时只打包源码或生成的桥接 JAR。不要上传整个运行目录或 build 目录。
+
+上游参考 [Numen](https://github.com/Dwinovo/minecraft-numen) 和 [LittleTiles](https://github.com/CreativeMD/LittleTiles/tree/1.21)。

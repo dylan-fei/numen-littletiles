@@ -67,7 +67,7 @@ public class BridgeTest {
         NumenPlugins.useRoster(new PluginRoster(() -> switches, id -> PluginRoster.Meta.NONE));
         var skill = Bridge.register(java.nio.file.Path.of("src/main/resources/numen"));
         var functions=ApiRegistry.functions().stream().filter(f -> f.fullName().startsWith("littletiles.formula.")).toList();
-        assert functions.size()==3;
+        assert functions.size()==4;
         String docs = ApiSearch.search("select:littletiles.formula",5,null);
         assert docs.contains("field build fun") && docs.contains("field preview fun") && docs.contains("field grids fun");
         String guide = ApiSearch.search("select:littletiles",5,null);
@@ -96,5 +96,6 @@ public class BridgeTest {
         assert sample(32,"gold_block=abs(y)<0.035 && abs(sqrt(x^2+z^2)-0.33)<0.1;warped_planks=(sqrt(x^2+z^2)-0.33)^2+y^2<0.1^2").boxes()>0;
         functions.forEach(f->System.out.println(ApiDocs.usage(f)));
         StudioTest.run();
+        ProjectTest.run();
     }
 }
