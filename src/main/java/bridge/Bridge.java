@@ -15,21 +15,18 @@ import java.util.*;
 
 @Mod("numen_littletiles")
 public final class Bridge {
-    static final String GUIDE = """
-        Call littletiles.formula.grids() first. preview and build take the same 8 positional arguments.
-        Origin is the minimum world block corner. Width, height, depth are whole blocks.
-        In each formula x,y,z are microcell centers in blocks relative to the volume center, y up.
-        r=sqrt(x^2+y^2+z^2). Use pi, + - * / % ^, comparisons, && || !, abs sin cos sqrt
-        floor ceil exp min max atan2. Angles in radians. Separate material=condition rules with ;
-        First nonzero match wins. No match leaves air. Use default block IDs, no states.
-        Limit 64 blocks and 262144 samples per call. Preview before building in empty space.
-        Each placement uses Numen command permissions and setblock keep. Interruptions may leave partial work.
-        """;
+    private static volatile BuildingSkill skill;
+
     public Bridge() {
+        register(com.dwinovo.numen.api.platform.Services.platform().modResource("numen_littletiles", "numen"));
+    }
+
+    static BuildingSkill register(java.nio.file.Path root) {
         NumenPlugins.register("littletiles", api -> {
-            api.guide(GUIDE);
-            api.api("formula", "Build multi-material LittleTiles solids from math expressions.", Bridge.class);
+            skill = new BuildingSkill(api, root);
+            api.api("formula", "Build multi-material LittleTiles solids. See select:littletiles for the building skill.", Bridge.class);
         });
+        return skill;
     }
 
     public record Request(@Doc("Minimum world X") int x, @Doc("Minimum world Y") int y,
@@ -44,6 +41,11 @@ public final class Bridge {
 
     @Fn("List grid resolutions enabled by LittleTiles and supported by the bridge.")
     public static List<Integer> grids(ServerCall call) {
+        skill.deliver(call);
+        return availableGrids();
+    }
+
+    private static List<Integer> availableGrids() {
         List<Integer> values = new ArrayList<>();
         for (LittleGrid g : LittleGrid.grids()) if (g.count > 0 && g.count <= 64) values.add(g.count);
         return values;
@@ -54,7 +56,8 @@ public final class Bridge {
     }
 
     private static Plan prepare(ServerCall call, Request a) {
-        if (!grids(call).contains(a.grid)) throw invalid("Unsupported grid: " + a.grid);
+        skill.deliver(call);
+        if (!availableGrids().contains(a.grid)) throw invalid("Unsupported grid: " + a.grid);
         try {
             return Plan.sample(a.x,a.y,a.z,a.width,a.height,a.depth,a.grid,a.rules,id -> {
                 var key = ResourceLocation.parse(id);
@@ -85,6 +88,7 @@ public final class Bridge {
     }
 
     @Fn("Place a formula in air using Numen command permissions. Preview first.")
+    @Note("Read the building skill with ApiSearch select:littletiles before planning. Each Lua program also receives it as an event.")
     @Example("littletiles.formula.build(0,80,0,1,1,1,16,\"gold_block=r<0.2;glass=r<0.48\")")
     public static Pending<Report> build(ServerCall call, Request args) {
         var plan = prepare(call,args);

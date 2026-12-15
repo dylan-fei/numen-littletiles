@@ -28,6 +28,12 @@ print(f.preview(0,80,0,1,1,1,16,rules))
 
 预期结果为 1 个方块、1904 个填充采样点和 143 个长方体。build 使用 Numen 的 CommandApi.run 逐格执行 setblock keep，须有对应指令权限，可能弹出授权请求。它不会扣除生存材料。空地检查不判断玩家和生物占位。不会向已有 LittleTiles 容器追加内容。操作期间不要切换维度。中途取消、权限拒绝或目标变化可能留下已完成部分，无自动回滚。
 
+## Agent 建造技能
+
+模组将 [littletiles-building](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) 随 JAR 注册到 Numen 技能库。用 ApiSearch 查询 `select:littletiles` 可以在动工前阅读完整指南。已挂载该技能的伙伴也可用 Skill 工具按名称读取。
+
+每段 Lua 程序第一次进入 grids、preview 或 build 时，模组通过 Numen 的非紧急事件 littletiles_building_skill 把正文发给调用者，无需手动挂载。相同伙伴在同一程序内只发一次，按伙伴和程序编号保留最近 256 条去重记录。事件随执行回执或后续 get_events 到达，不会在 Lua 程序执行途中暂停让 Agent 阅读。建议先单独调用 grids，阅读后再准备预览。调用参数在进入函数前就被 SDK 拒绝时不会发送。
+
 ## 公式
 
 preview 和 build 都接受八个位置参数 `(x, y, z, width, height, depth, grid, rules)`。前三个是包围盒最小角的世界整格坐标，后三个尺寸沿 X、Y、Z 正方向，以完整方块为单位。grid 为每格每轴的分割数。一次调用采用一种精度，不同区域可以分别调用。

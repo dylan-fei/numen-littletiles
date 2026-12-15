@@ -65,12 +65,33 @@ public class BridgeTest {
         var switches = new PluginSwitches(new JsonDoc(java.nio.file.Path.of("build/test-switches.json"),
             JsonDoc.Format.of(1), Io.direct(e -> { throw new AssertionError(e); })));
         NumenPlugins.useRoster(new PluginRoster(() -> switches, id -> PluginRoster.Meta.NONE));
-        new Bridge();
+        var skill = Bridge.register(java.nio.file.Path.of("src/main/resources/numen"));
         var functions=ApiRegistry.functions().stream().filter(f -> f.fullName().startsWith("littletiles.formula.")).toList();
         assert functions.size()==3;
         String docs = ApiSearch.search("select:littletiles.formula",5,null);
         assert docs.contains("field build fun") && docs.contains("field preview fun") && docs.contains("field grids fun");
-        assert ApiSearch.search("select:littletiles",5,null).contains("microcell centers");
+        String guide = ApiSearch.search("select:littletiles",5,null);
+        List<String> messages = new ArrayList<>();
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        skill.deliver(a,"ext-1#1",messages::add);
+        skill.deliver(a,"ext-1#2",messages::add);
+        assert messages.size()==1;
+        skill.deliver(b,"ext-1#1",messages::add);
+        skill.deliver(a,"ext-2#1",messages::add);
+        assert messages.size()==3 && messages.stream().allMatch(guide::contains);
+        String body = messages.getFirst();
+        assert body.startsWith("# LittleTiles") && body.contains("f.preview") && body.contains("f.build");
+        var parts = java.util.regex.Pattern.compile("\"([^\"]+)\"").matcher(body);
+        StringBuilder example = new StringBuilder();
+        while (parts.find()) example.append(parts.group(1));
+        var pavilion = Plan.sample(0,80,0,3,3,3,16,example.toString(),id -> {});
+        assert pavilion.cells().size()==22;
+        assert pavilion.cells().stream().filter(c -> c.y()==81).allMatch(c -> c.x()!=1 && c.z()!=1);
+        assert com.dwinovo.numen.api.agent.inbox.EventTypes.isRegistered(BuildingSkill.EVENT);
+        assert com.dwinovo.numen.api.library.Shipped.bundles().stream()
+            .anyMatch(v -> v.source().equals("littletiles") && java.nio.file.Files.isRegularFile(
+                v.root().resolve("skills/littletiles/littletiles-building/SKILL.md")));
+        System.out.println("Skill delivered once per program and companion. Pavilion boxes: "+pavilion.boxes());
         assert ApiSearch.search("select:littletiles.formula.build",5,null).contains("littletiles.formula.build");
         assert sample(32,"gold_block=abs(y)<0.035 && abs(sqrt(x^2+z^2)-0.33)<0.1;warped_planks=(sqrt(x^2+z^2)-0.33)^2+y^2<0.1^2").boxes()>0;
         functions.forEach(f->System.out.println(ApiDocs.usage(f)));
