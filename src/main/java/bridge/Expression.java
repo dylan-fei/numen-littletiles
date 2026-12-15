@@ -10,11 +10,35 @@ final class Expression {
         double at(double x, double y, double z);
         // -1 empty, +1 solid, 0 requires sampling. Only proven bounds are used.
         default int classify(double x,double y,double z,double size) { return 0; }
+        default boolean canClassify() { return false; }
+        default boolean isSafe() { return false; }
     }
     record Constant(double value) implements Node {
         public double at(double x,double y,double z) { return value; }
         public int classify(double x,double y,double z,double size) { return value==0 ? -1 : 1; }
+        public boolean canClassify() { return true; }
+        public boolean isSafe() { return true; }
     }
+    private record Axis(int index, boolean abs) implements Node {
+        public double at(double x,double y,double z) {
+            double v = index==0 ? x : index==1 ? y : z;
+            return abs ? Math.abs(v) : v;
+        }
+        public boolean isSafe() { return true; }
+        double min(double x,double y,double z,double size) {
+            double lo = index==0 ? x : index==1 ? y : z, hi = lo+size;
+            if (!abs) return lo;
+            return (lo<=0 && hi>=0) ? 0 : Math.min(Math.abs(lo), Math.abs(hi));
+        }
+        double max(double x,double y,double z,double size) {
+            double lo = index==0 ? x : index==1 ? y : z, hi = lo+size;
+            return abs ? Math.max(Math.abs(lo), Math.abs(hi)) : hi;
+        }
+    }
+    private static final Node RADIUS = new Node() {
+        public double at(double x,double y,double z) { return Math.sqrt(x*x+y*y+z*z); }
+        public boolean isSafe() { return true; }
+    };
     private static final Pattern NUMBER = Pattern.compile("(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?");
     private static final String[][] OPS = {
         {"||"}, {"&&"}, {"==","!=","<=",">=","<",">"}, {"+","-"}, {"*","/","%"}
@@ -76,7 +100,16 @@ final class Expression {
             return arg instanceof Constant c ? new Constant(-c.value) : apply(a -> -a, arg);
         }
         if (take("+")) return unary();
-        if (take("!")) return apply(a -> a == 0 ? 1 : 0, unary());
+        if (take("!")) {
+            Node arg=unary();
+            if (arg instanceof Constant c) return new Constant(c.value == 0 ? 1 : 0);
+            return new Node() {
+                public double at(double x,double y,double z) { return arg.at(x,y,z) == 0 ? 1 : 0; }
+                public int classify(double x,double y,double z,double s) { return -arg.classify(x,y,z,s); }
+                public boolean canClassify() { return arg.canClassify(); }
+                public boolean isSafe() { return arg.isSafe(); }
+            };
+        }
         Node base = atom();
         return take("^") ? binary("^", base, unary()) : base;
     }
@@ -98,11 +131,11 @@ final class Expression {
         while (pos < source.length() && Character.isLetter(source.charAt(pos))) pos++;
         String name = source.substring(start, pos);
         return switch (name) {
-            case "x" -> (x,y,z) -> x;
-            case "y" -> (x,y,z) -> y;
-            case "z" -> (x,y,z) -> z;
-            case "pi" -> (x,y,z) -> Math.PI;
-            case "r" -> (x,y,z) -> Math.sqrt(x*x+y*y+z*z);
+            case "x" -> new Axis(0, false);
+            case "y" -> new Axis(1, false);
+            case "z" -> new Axis(2, false);
+            case "pi" -> new Constant(Math.PI);
+            case "r" -> RADIUS;
             case "" -> throw error("Expected number or variable");
             default -> {
                 need("(");
@@ -119,6 +152,7 @@ final class Expression {
                     yield binary(name, a, b);
                 }
                 need(")");
+                if (name.equals("abs") && a instanceof Axis ax && !ax.abs) yield new Axis(ax.index, true);
                 yield apply(switch (name) {
                     case "abs" -> Math::abs;
                     case "sin" -> Math::sin;
@@ -139,12 +173,123 @@ final class Expression {
     }
 
     private static Node apply(DoubleUnaryOperator op, Node a) {
+        if (a instanceof Constant c) return new Constant(finite(op.applyAsDouble(c.value)));
         return (x,y,z) -> finite(op.applyAsDouble(a.at(x,y,z)));
     }
 
+    private static Node axisCompare(Axis ax, String op, double c) {
+        return new Node() {
+            public double at(double x,double y,double z) {
+                double u = ax.at(x,y,z);
+                return switch (op) {
+                    case "<" -> u < c ? 1 : 0;
+                    case "<=" -> u <= c ? 1 : 0;
+                    case ">" -> u > c ? 1 : 0;
+                    default -> u >= c ? 1 : 0;
+                };
+            }
+            public int classify(double x,double y,double z,double s) {
+                double lo = ax.min(x,y,z,s), hi = ax.max(x,y,z,s);
+                return switch (op) {
+                    case "<" -> hi <= c ? 1 : lo >= c ? -1 : 0;
+                    case "<=" -> hi <= c ? 1 : (ax.abs ? lo > c : lo >= c) ? -1 : 0;
+                    case ">" -> (ax.abs ? lo > c : lo >= c) ? 1 : hi <= c ? -1 : 0;
+                    default -> lo >= c ? 1 : hi <= c ? -1 : 0;
+                };
+            }
+            public boolean canClassify() { return true; }
+            public boolean isSafe() { return true; }
+        };
+    }
+
+    private static Node radiusCompare(String op, double c) {
+        boolean less = op.equals("<") || op.equals("<=");
+        return new Node() {
+            public double at(double x,double y,double z) {
+                double u = Math.sqrt(x*x+y*y+z*z);
+                return switch (op) {
+                    case "<" -> u < c ? 1 : 0;
+                    case "<=" -> u <= c ? 1 : 0;
+                    case ">" -> u > c ? 1 : 0;
+                    default -> u >= c ? 1 : 0;
+                };
+            }
+            public int classify(double x,double y,double z,double s) {
+                double h = s*0.5, cx = x+h, cy = y+h, cz = z+h;
+                double d = Math.sqrt(cx*cx+cy*cy+cz*cz) - c, m = 0.867*s;
+                if (d < -m) return less ? 1 : -1;
+                if (d > m) return less ? -1 : 1;
+                return 0;
+            }
+            public boolean canClassify() { return true; }
+            public boolean isSafe() { return true; }
+        };
+    }
+
+    private static String flip(String op) {
+        return switch (op) {
+            case "<" -> ">";
+            case "<=" -> ">=";
+            case ">" -> "<";
+            case ">=" -> "<=";
+            default -> op;
+        };
+    }
+
+    private static Node truth(Node b) {
+        if (b instanceof Constant cb) return new Constant(cb.value != 0 ? 1 : 0);
+        return new Node() {
+            public double at(double x,double y,double z) { return b.at(x,y,z) != 0 ? 1 : 0; }
+            public int classify(double x,double y,double z,double s) { return b.classify(x,y,z,s); }
+            public boolean canClassify() { return b.canClassify(); }
+            public boolean isSafe() { return b.isSafe(); }
+        };
+    }
+
     private Node binary(String op, Node a, Node b) {
-        if (op.equals("&&")) return (x,y,z) -> a.at(x,y,z)!=0 && b.at(x,y,z)!=0 ? 1 : 0;
-        if (op.equals("||")) return (x,y,z) -> a.at(x,y,z)!=0 || b.at(x,y,z)!=0 ? 1 : 0;
+        if (op.equals("&&")) {
+            if (a instanceof Constant ca) return ca.value == 0 ? new Constant(0) : truth(b);
+            boolean can = a.canClassify() || b.canClassify();
+            boolean safe = a.isSafe() && b.isSafe();
+            boolean aSafe = a.isSafe();
+            return new Node() {
+                public double at(double x,double y,double z) { return a.at(x,y,z)!=0 && b.at(x,y,z)!=0 ? 1 : 0; }
+                public int classify(double x,double y,double z,double s) {
+                    int ca = a.classify(x,y,z,s);
+                    if (ca < 0) return -1;
+                    int cb = b.classify(x,y,z,s);
+                    if (ca > 0) return cb;
+                    return (cb < 0 && aSafe) ? -1 : 0;
+                }
+                public boolean canClassify() { return can; }
+                public boolean isSafe() { return safe; }
+            };
+        }
+        if (op.equals("||")) {
+            if (a instanceof Constant ca) return ca.value != 0 ? new Constant(1) : truth(b);
+            boolean can = a.canClassify() || b.canClassify();
+            boolean safe = a.isSafe() && b.isSafe();
+            boolean aSafe = a.isSafe();
+            return new Node() {
+                public double at(double x,double y,double z) { return a.at(x,y,z)!=0 || b.at(x,y,z)!=0 ? 1 : 0; }
+                public int classify(double x,double y,double z,double s) {
+                    int ca = a.classify(x,y,z,s);
+                    if (ca > 0) return 1;
+                    int cb = b.classify(x,y,z,s);
+                    if (ca < 0) return cb;
+                    return (cb > 0 && aSafe) ? 1 : 0;
+                }
+                public boolean canClassify() { return can; }
+                public boolean isSafe() { return safe; }
+            };
+        }
+        boolean cmp = switch (op) { case "<",">","<=",">=","==","!=" -> true; default -> false; };
+        if (op.equals("<") || op.equals("<=") || op.equals(">") || op.equals(">=")) {
+            if (a instanceof Axis ax && b instanceof Constant cb) return axisCompare(ax, op, cb.value);
+            if (a instanceof Constant ca && b instanceof Axis ax) return axisCompare(ax, flip(op), ca.value);
+            if (a == RADIUS && b instanceof Constant cb) return radiusCompare(op, cb.value);
+            if (a instanceof Constant ca && b == RADIUS) return radiusCompare(flip(op), ca.value);
+        }
         DoubleBinaryOperator fn = switch (op) {
             case "+" -> Double::sum;
             case "-" -> (u,v) -> u-v;
@@ -163,6 +308,8 @@ final class Expression {
             case "!=" -> (u,v) -> u!=v ? 1 : 0;
             default -> throw error("Unknown function " + op);
         };
+        if (a instanceof Constant ca && b instanceof Constant cb) return new Constant(finite(fn.applyAsDouble(ca.value, cb.value)));
+        if (cmp) return (x,y,z) -> fn.applyAsDouble(a.at(x,y,z), b.at(x,y,z));
         return (x,y,z) -> finite(fn.applyAsDouble(a.at(x,y,z), b.at(x,y,z)));
     }
 }

@@ -20,25 +20,29 @@ final class Models {
                 .computeIfAbsent(material,k->new ArrayList<>()).add(b);
         }
         Design finish(BooleanSupplier stop) {
-            var cells=new ArrayList<Plan.Cell>();
+            var cells=new ArrayList<Plan.Cell>(data.size());
             long voxels=0; int count=0;
             var palette=new HashSet<String>();
+            int g=spec.grid(), len=g*g*g;
             for(var entry:data.entrySet()) {
                 if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
-                int index=entry.getKey(),g=spec.grid();
-                String[] field=new String[g*g*g];
-                int expected=0;
+                int index=entry.getKey();
+                short[] field=Plan.scratch(len);
+                var names=new String[entry.getValue().size()+1];
+                int expected=0, next=1;
                 for(var e:entry.getValue().entrySet()) {
                     palette.add(e.getKey());
                     if(palette.size()>limits.materials) throw new IllegalArgumentException("maxMaterials="+limits.materials+" exceeded");
+                    short id=(short)next++;
+                    names[id]=e.getKey();
                     for(var b:e.getValue()) {
                         expected+=b.volume();
-                        if(expected>field.length) throw new IllegalArgumentException("Overlap in input");
-                        Volumes.paint(field,g,g,b,e.getKey());
+                        if(expected>len) throw new IllegalArgumentException("Overlap in input");
+                        Volumes.paint(field,g,g,b,id);
                     }
                 }
                 var cell=Plan.cell(spec.ox()+index%spec.sx(),spec.oy()+index/spec.sx()/spec.sz(),
-                    spec.oz()+index/spec.sx()%spec.sz(),g,Plan.merge(field,g,limits));
+                    spec.oz()+index/spec.sx()%spec.sz(),g,Plan.merge(field,names,g,limits));
                 if(cell==null||expected!=cell.voxels()) throw new IllegalArgumentException("Overlapping pieces");
                 cells.add(cell); count+=cell.boxes(); voxels+=expected;
             }
@@ -68,7 +72,21 @@ final class Models {
         return out.finish(stop);
     }
 
+    private static Plan.Cell rescale(Plan.Cell c,int g) {
+        if(c.grid()==g) return c;
+        int scale=g/c.grid();
+        var scaled=new LinkedHashMap<String,List<Plan.Box>>(c.parts().size()*2);
+        for(var e:c.parts().entrySet()) {
+            var list=new ArrayList<Plan.Box>(e.getValue().size());
+            for(var b:e.getValue()) list.add(new Plan.Box(b.x()*scale,b.y()*scale,b.z()*scale,b.u()*scale,b.v()*scale,b.w()*scale));
+            scaled.put(e.getKey(),list);
+        }
+        return Plan.cell(c.x(),c.y(),c.z(),g,scaled);
+    }
+
     static Design combine(Studio.Draft a,Studio.Draft b,String op,BooleanSupplier stop,Limits limits) {
+        if(!List.of("append","union","overwrite","subtract","intersect","replace").contains(op))
+            throw new IllegalArgumentException("Unknown draft operation");
         var p=a.spec(); var q=b.spec();
         int x=Math.min(p.ox(),q.ox()),y=Math.min(p.oy(),q.oy()),z=Math.min(p.oz(),q.oz());
         int g=Math.max(p.grid(),q.grid());
@@ -79,25 +97,46 @@ final class Models {
         var pairs=new TreeMap<Integer,Plan.Cell[]>();
         for(int i=0;i<2;i++) for(var c:(i==0?a:b).plan().cells())
             pairs.computeIfAbsent(((c.y()-y)*s.sz()+c.z()-z)*s.sx()+c.x()-x,k->new Plan.Cell[2])[i]=c;
-        var cells=new ArrayList<Plan.Cell>();
-        long voxels=0; int count=0;
+        var cells=new ArrayList<Plan.Cell>(pairs.size());
+        long voxels=0; int count=0, len=g*g*g;
         Set<String> palette=new HashSet<>();
+        short[] rightBuf=null;
         for(var pair:pairs.values()) {
             if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
-            var c=pair[0]==null?pair[1]:pair[0];
-            var left=field(pair[0],g); var right=field(pair[1],g);
-            for(int i=0;i<left.length;i++) {
-                if(right[i]!=null && left[i]!=null && op.equals("append")) throw new IllegalArgumentException("Drafts overlap");
-                left[i]=switch(op) {
-                    case "append","union" -> left[i]==null?right[i]:left[i];
-                    case "overwrite" -> right[i]==null?left[i]:right[i];
-                    case "subtract" -> right[i]==null?left[i]:null;
-                    case "intersect" -> right[i]==null?null:left[i];
-                    case "replace" -> left[i]!=null && right[i]!=null?right[i]:left[i];
-                    default -> throw new IllegalArgumentException("Unknown draft operation");
-                };
+            Plan.Cell combined;
+            if(pair[1]==null) {
+                combined=op.equals("intersect")?null:rescale(pair[0],g);
+            } else if(pair[0]==null) {
+                combined=(op.equals("append")||op.equals("union")||op.equals("overwrite"))?rescale(pair[1],g):null;
+            } else {
+                var c=pair[0];
+                var matToId=new HashMap<String,Short>();
+                var names=new ArrayList<String>();
+                names.add(null);
+                short[] left=Plan.scratch(len);
+                if(rightBuf==null) rightBuf=new short[len]; else Arrays.fill(rightBuf,(short)0);
+                for(var e:pair[0].parts().entrySet()) {
+                    short id=matToId.computeIfAbsent(e.getKey(),k->{ names.add(k); return (short)(names.size()-1); });
+                    for(var box:e.getValue()) Volumes.paint(left,g,pair[0].grid(),box,id);
+                }
+                for(var e:pair[1].parts().entrySet()) {
+                    short id=matToId.computeIfAbsent(e.getKey(),k->{ names.add(k); return (short)(names.size()-1); });
+                    for(var box:e.getValue()) Volumes.paint(rightBuf,g,pair[1].grid(),box,id);
+                }
+                for(int i=0;i<len;i++) {
+                    short l=left[i], r=rightBuf[i];
+                    if(r!=0 && l!=0 && op.equals("append")) throw new IllegalArgumentException("Drafts overlap");
+                    left[i]=switch(op) {
+                        case "append","union" -> l==0?r:l;
+                        case "overwrite" -> r==0?l:r;
+                        case "subtract" -> r==0?l:(short)0;
+                        case "intersect" -> r==0?(short)0:l;
+                        case "replace" -> l!=0 && r!=0?r:l;
+                        default -> throw new IllegalArgumentException("Unknown draft operation");
+                    };
+                }
+                combined=Plan.cell(c.x(),c.y(),c.z(),g,Plan.merge(left,names.toArray(String[]::new),g,limits));
             }
-            var combined=Plan.cell(c.x(),c.y(),c.z(),g,Plan.merge(left,g,limits));
             if(combined!=null) {
                 palette.addAll(combined.parts().keySet());
                 if((count+=combined.boxes())>limits.boxes||palette.size()>limits.materials) throw new IllegalArgumentException("Combined plan too large");

@@ -4,12 +4,80 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.CancellationException;
+import java.util.regex.Pattern;
 
 /** Pure geometry. No game objects or calls from worker threads. */
 record Plan(List<Cell> cells, long voxels, int boxes) {
+    static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    private static final ThreadLocal<short[]> SCRATCH = new ThreadLocal<>();
+
+    static short[] scratch(int len) {
+        if (len > 32768) return new short[len];
+        short[] buf = SCRATCH.get();
+        if (buf == null || buf.length < len) {
+            buf = new short[len];
+            SCRATCH.set(buf);
+        } else {
+            Arrays.fill(buf, 0, len, (short) 0);
+        }
+        return buf;
+    }
+
     record Rule(String material, int grid, Expression.Node predicate) {}
-    record Cell(int x, int y, int z, int grid, Map<String,List<Box>> parts,
-                int voxels, int boxes, String command) {}
+    static final class Cell {
+        private final int x, y, z, grid, voxels, boxes, commandLength;
+        private final Map<String,List<Box>> parts;
+        private volatile String command;
+
+        Cell(int x, int y, int z, int grid, Map<String,List<Box>> parts, int voxels, int boxes, int commandLength) {
+            this.x = x; this.y = y; this.z = z; this.grid = grid;
+            this.parts = parts; this.voxels = voxels; this.boxes = boxes;
+            this.commandLength = commandLength;
+        }
+        int x() { return x; }
+        int y() { return y; }
+        int z() { return z; }
+        int grid() { return grid; }
+        Map<String,List<Box>> parts() { return parts; }
+        int voxels() { return voxels; }
+        int boxes() { return boxes; }
+        int commandLength() { return commandLength; }
+        String command() {
+            String s = command;
+            if (s != null) return s;
+            var sb = new StringBuilder(commandLength);
+            sb.append("setblock ").append(x).append(' ').append(y).append(' ').append(z)
+              .append(" littletiles:tiles{grid:").append(grid).append(",content:{tiles:{");
+            boolean first = true;
+            for (var entry : parts.entrySet()) {
+                if (!first) sb.append(',');
+                first = false;
+                sb.append('"').append(entry.getKey()).append("\":[[I;-1]");
+                for (Box b : entry.getValue()) {
+                    sb.append(",[I;0,").append(b.x()).append(',').append(b.y()).append(',').append(b.z())
+                      .append(',').append(b.u()).append(',').append(b.v()).append(',').append(b.w()).append(']');
+                }
+                sb.append(']');
+            }
+            sb.append("}}} keep");
+            s = sb.toString();
+            command = s;
+            return s;
+        }
+        @Override public boolean equals(Object o) {
+            return this == o || (o instanceof Cell c && x == c.x && y == c.y && z == c.z && grid == c.grid
+                && voxels == c.voxels && boxes == c.boxes && parts.equals(c.parts));
+        }
+        @Override public int hashCode() {
+            int h = x;
+            h = 31 * h + y; h = 31 * h + z; h = 31 * h + grid;
+            h = 31 * h + voxels; h = 31 * h + boxes;
+            return 31 * h + parts.hashCode();
+        }
+        @Override public String toString() {
+            return "Cell["+x+","+y+","+z+",grid="+grid+",boxes="+boxes+",voxels="+voxels+"]";
+        }
+    }
     record Box(int x, int y, int z, int u, int v, int w) {
         String tag() { return "[I;0,"+x+","+y+","+z+","+u+","+v+","+w+"]"; }
         int volume() { return (u-x)*(v-y)*(w-z); }
@@ -44,7 +112,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             String[] fields = pair[0].strip().split("@",-1);
             String id = fields[0];
             if (!id.contains(":")) id = "minecraft:" + id;
-            if (fields.length>2 || id.length()>192 || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+            if (fields.length>2 || id.length()>192 || !BLOCK_ID.matcher(id).matches())
                 throw new IllegalArgumentException("Bad block id: " + id);
             int g = fields.length==1 ? s.grid : Integer.parseInt(fields[1]);
             if (g<=0 || s.grid%g!=0) throw new IllegalArgumentException("Rule grid must divide output grid");
@@ -60,69 +128,200 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         int wx=s.ox+i, wy=s.oy+j, wz=s.oz+k;
         double x0=wx-whole.ox-whole.sx*.5,y0=wy-whole.oy-whole.sy*.5,z0=wz-whole.oz-whole.sz*.5;
         var candidates = new ArrayList<Rule>();
+        int maxG = 1;
+        boolean lastAlwaysTrue = false;
         for (Rule rule : rules) {
             int classification = rule.predicate.classify(x0,y0,z0,1);
             if (classification<0) continue;
             if (classification>0 && candidates.isEmpty())
                 return cell(wx,wy,wz,g,Map.of(rule.material,List.of(new Box(0,0,0,g,g,g))));
             candidates.add(rule);
-            if (classification>0) break;
+            if (classification>0) { lastAlwaysTrue = true; break; }
+            if (rule.grid > maxG) maxG = rule.grid;
         }
         if (candidates.isEmpty()) return null;
-        String[] field = new String[g*g*g];
-        if(candidates.size()==1 && candidates.getFirst().grid==g && candidates.getFirst().predicate instanceof Geometry.Solid solid) {
-            subdivide(field,g,0,0,0,g,x0,y0,z0,solid,candidates.getFirst().material,stopped);
-            return cell(wx,wy,wz,g,merge(field,g,l));
+        int wg = maxG;
+        int len = wg * wg * wg;
+        String[] palette = new String[candidates.size() + 1];
+        short[] ruleMats = new short[candidates.size()];
+        int nextId = 1;
+        if (candidates.size() == 1) {
+            palette[1] = candidates.getFirst().material;
+            ruleMats[0] = 1;
+        } else {
+            var matToId = new HashMap<String, Short>(candidates.size() * 2);
+            for (int r = 0; r < candidates.size(); r++) {
+                String m = candidates.get(r).material;
+                Short existing = matToId.get(m);
+                if (existing == null) {
+                    short id = (short) nextId++;
+                    matToId.put(m, id);
+                    palette[id] = m;
+                    ruleMats[r] = id;
+                } else {
+                    ruleMats[r] = existing;
+                }
+            }
         }
-        for (int y=0; y<g; y++) {
-            if (stopped.getAsBoolean()) throw new CancellationException();
-            for (int z=0; z<g; z++) for (int x=0; x<g; x++) {
-                for (Rule rule : candidates) {
-                    int d = g/rule.grid;
-                    if (rule.predicate.at(x0+(x/d+.5)/rule.grid,y0+(y/d+.5)/rule.grid,z0+(z/d+.5)/rule.grid)!=0) {
-                        field[(y*g+z)*g+x] = rule.material;
-                        break;
+        short[] field = scratch(len);
+        int remaining = len;
+        for (int ri = 0; ri < candidates.size() && remaining > 0; ri++) {
+            Rule rule = candidates.get(ri);
+            short mat = ruleMats[ri];
+            boolean first = (ri == 0);
+            if (lastAlwaysTrue && ri == candidates.size() - 1) {
+                if (first) Arrays.fill(field, 0, len, mat);
+                else for (int p = 0; p < len; p++) if (field[p] == 0) field[p] = mat;
+                remaining = 0;
+                break;
+            }
+            if (rule.grid < wg) {
+                int rg = rule.grid, d = wg / rg;
+                double invRg = 1.0 / rg;
+                for (int ry = 0; ry < rg; ry++) {
+                    if (stopped.getAsBoolean()) throw new CancellationException();
+                    double py = y0 + (ry + 0.5) * invRg;
+                    int by = ry * d;
+                    for (int rz = 0; rz < rg; rz++) {
+                        double pz = z0 + (rz + 0.5) * invRg;
+                        int bz = rz * d;
+                        for (int rx = 0; rx < rg; rx++) {
+                            int bx = rx * d;
+                            if (!first && !hasEmpty(field, wg, bx, by, bz, d)) continue;
+                            if (rule.predicate.at(x0 + (rx + 0.5) * invRg, py, pz) != 0) {
+                                remaining -= fillBox(field, wg, bx, by, bz, d, mat, first);
+                            }
+                        }
+                    }
+                }
+            } else if (rule.predicate.canClassify()) {
+                remaining -= subdivide(field, wg, 0, 0, 0, wg, x0, y0, z0, rule.predicate, mat, first, stopped);
+            } else {
+                double invWg = 1.0 / wg;
+                for (int y = 0; y < wg; y++) {
+                    if (stopped.getAsBoolean()) throw new CancellationException();
+                    double py = y0 + (y + 0.5) * invWg;
+                    int yOff = y * wg;
+                    for (int z = 0; z < wg; z++) {
+                        double pz = z0 + (z + 0.5) * invWg;
+                        int row = (yOff + z) * wg;
+                        for (int x = 0; x < wg; x++) {
+                            int pos = row + x;
+                            if (!first && field[pos] != 0) continue;
+                            if (rule.predicate.at(x0 + (x + 0.5) * invWg, py, pz) != 0) {
+                                field[pos] = mat;
+                                remaining--;
+                            }
+                        }
                     }
                 }
             }
         }
-        return cell(wx,wy,wz,g,merge(field,g,l));
+        if (remaining == len) return null;
+        var merged = merge(field, palette, wg, l);
+        if (wg < g) {
+            int scale = g / wg;
+            var scaled = new LinkedHashMap<String, List<Box>>(merged.size() * 2);
+            for (var e : merged.entrySet()) {
+                var src = e.getValue();
+                var dst = new ArrayList<Box>(src.size());
+                for (var b : src) dst.add(new Box(b.x()*scale, b.y()*scale, b.z()*scale, b.u()*scale, b.v()*scale, b.w()*scale));
+                scaled.put(e.getKey(), dst);
+            }
+            merged = scaled;
+        }
+        return cell(wx,wy,wz,g,merged);
+    }
+
+    private static boolean hasEmpty(short[] field,int g,int i,int j,int k,int n) {
+        for (int y=j; y<j+n; y++) {
+            int yOff = y*g;
+            for (int z=k; z<k+n; z++) {
+                int base = (yOff+z)*g+i;
+                for (int x=0; x<n; x++) if (field[base+x] == 0) return true;
+            }
+        }
+        return false;
+    }
+
+    private static int fillBox(short[] field,int g,int i,int j,int k,int n,short mat,boolean first) {
+        if (first) {
+            for (int y=j; y<j+n; y++) {
+                int yOff = y*g;
+                for (int z=k; z<k+n; z++) Arrays.fill(field, (yOff+z)*g+i, (yOff+z)*g+i+n, mat);
+            }
+            return n * n * n;
+        }
+        int filled = 0;
+        for (int y=j; y<j+n; y++) {
+            int yOff = y*g;
+            for (int z=k; z<k+n; z++) {
+                int base = (yOff+z)*g+i;
+                for (int x=0; x<n; x++) {
+                    if (field[base+x] == 0) { field[base+x] = mat; filled++; }
+                }
+            }
+        }
+        return filled;
     }
 
     // Eight children only at an uncertain boundary. An arbitrary expression has no such guarantee.
-    private static void subdivide(String[] field,int g,int i,int j,int k,int n,double x,double y,double z,
-                                  Geometry.Solid solid,String id,BooleanSupplier stopped) {
-        if(stopped.getAsBoolean()) throw new CancellationException();
-        double d=(double)n/g;
-        int region=solid.classify(x,y,z,d);
-        if(region<0) return;
-        if(region>0 || n==1) {
-            if(region>0 || solid.at(x+d/2,y+d/2,z+d/2)!=0)
-                Volumes.paint(field,g,g,new Box(i,j,k,i+n,j+n,k+n),id);
-            return;
+    private static int subdivide(short[] field,int g,int i,int j,int k,int n,double x,double y,double z,
+                                 Expression.Node node,short mat,boolean first,BooleanSupplier stopped) {
+        if (n >= 8 && stopped.getAsBoolean()) throw new CancellationException();
+        double d = (double) n / g;
+        int region = node.classify(x,y,z,d);
+        if (region < 0) return 0;
+        if (region > 0) return fillBox(field,g,i,j,k,n,mat,first);
+        if (!first && !hasEmpty(field,g,i,j,k,n)) return 0;
+        if (n <= 4) {
+            double invG = 1.0 / g;
+            int filled = 0;
+            for (int dy = 0; dy < n; dy++) {
+                double py = y + (dy + 0.5) * invG;
+                int yOff = (j + dy) * g;
+                for (int dz = 0; dz < n; dz++) {
+                    double pz = z + (dz + 0.5) * invG;
+                    int base = (yOff + k + dz) * g + i;
+                    for (int dx = 0; dx < n; dx++) {
+                        int pos = base + dx;
+                        if (!first && field[pos] != 0) continue;
+                        if (node.at(x + (dx + 0.5) * invG, py, pz) != 0) {
+                            field[pos] = mat;
+                            filled++;
+                        }
+                    }
+                }
+            }
+            return filled;
         }
-        int h=n/2;
-        for(int a=0;a<2;a++) for(int b=0;b<2;b++) for(int c=0;c<2;c++)
-            subdivide(field,g,i+h*a,j+h*b,k+h*c,h,x+a*d/2,y+b*d/2,z+c*d/2,solid,id,stopped);
+        int h = n/2, filled = 0;
+        double hd = d*0.5;
+        for (int b=0; b<2; b++) for (int c=0; c<2; c++) for (int a=0; a<2; a++)
+            filled += subdivide(field,g,i+h*a,j+h*b,k+h*c,h,x+a*hd,y+b*hd,z+c*hd,node,mat,first,stopped);
+        return filled;
+    }
+
+    private static int digits(int v) {
+        if (v >= 0 && v < 10) return 1;
+        if (v >= 10 && v < 100) return 2;
+        return Integer.toString(v).length();
     }
 
     static Cell cell(int x,int y,int z,int g,Map<String,List<Box>> parts) {
         if (parts.isEmpty()) return null;
         int boxes=0, voxels=0;
-        StringJoiner materials = new StringJoiner(",");
+        int cmdLen = 60 + digits(x) + digits(y) + digits(z) + digits(g) + Math.max(0, parts.size() - 1);
         for (var entry : parts.entrySet()) {
-            StringJoiner tags = new StringJoiner(",");
-            tags.add("[I;-1]");
+            cmdLen += 11 + entry.getKey().length();
             for (Box box : entry.getValue()) {
-                tags.add(box.tag());
-                voxels+=box.volume();
+                cmdLen += 12 + digits(box.x()) + digits(box.y()) + digits(box.z())
+                             + digits(box.u()) + digits(box.v()) + digits(box.w());
+                voxels += box.volume();
                 boxes++;
             }
-            materials.add("\"" + entry.getKey() + "\":[" + tags + "]");
         }
-        String cmd = "setblock "+x+" "+y+" "+z+" littletiles:tiles{grid:"+g+
-                     ",content:{tiles:{"+materials+"}}} keep";
-        return new Cell(x,y,z,g,parts,voxels,boxes,cmd);
+        return new Cell(x,y,z,g,parts,voxels,boxes,cmdLen);
     }
 
     // Reference path for deterministic tests.
@@ -134,7 +333,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         int count=0, boxes=0;
         for (int i=0;i<s.volume();i++) {
             var c=render(s,s,program,i,()->false,Limits.DEFAULT);
-            if (c!=null) { cells.add(c); count+=c.voxels; boxes+=c.boxes; }
+            if (c!=null) { cells.add(c); count+=c.voxels(); boxes+=c.boxes(); }
         }
         return new Plan(List.copyOf(cells),count,boxes);
     }
@@ -162,6 +361,44 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             for (int b=y; b<v; b++) for (int c=z; c<w; c++)
                 Arrays.fill(field,(b*g+c)*g+x,(b*g+c)*g+u,null);
             result.computeIfAbsent(id, ignored -> new ArrayList<>()).add(new Box(x,y,z,u,v,w));
+        }
+        return result;
+    }
+
+    static Map<String,List<Box>> merge(short[] field, String[] palette, int g, Limits l) {
+        var result = new LinkedHashMap<String,List<Box>>();
+        int count = 0;
+        int gg = g * g;
+        for (int y=0; y<g; y++) {
+            int yBase = y * gg;
+            for (int z=0; z<g; z++) {
+                int rowBase = yBase + z * g;
+                for (int x=0; x<g; x++) {
+                    short mat = field[rowBase + x];
+                    if (mat == 0) continue;
+                    if (++count > l.perCell) throw new IllegalArgumentException("maxBoxesPerBlock="+l.perCell+" exceeded");
+                    int u=x+1, v=y+1, w=z+1;
+                    while (u<g && field[rowBase + u] == mat) u++;
+                    rows: while (w<g) {
+                        int r = yBase + w * g;
+                        for (int a=x; a<u; a++) if (field[r + a] != mat) break rows;
+                        w++;
+                    }
+                    layers: while (v<g) {
+                        int vb = v * gg;
+                        for (int c=z; c<w; c++) {
+                            int r = vb + c * g;
+                            for (int a=x; a<u; a++) if (field[r + a] != mat) break layers;
+                        }
+                        v++;
+                    }
+                    for (int b=y; b<v; b++) {
+                        int bb = b * gg;
+                        for (int c=z; c<w; c++) Arrays.fill(field, bb + c * g + x, bb + c * g + u, (short) 0);
+                    }
+                    result.computeIfAbsent(palette[mat], ignored -> new ArrayList<>()).add(new Box(x,y,z,u,v,w));
+                }
+            }
         }
         return result;
     }

@@ -17,10 +17,19 @@ public class BridgeTest {
         for (int g : new int[]{2,4,8,16,32,64}) {
             Plan p = sample(g,"gold_block=y>0;glass=1");
             assert p.boxes()==2 && p.voxels()==g*g*g;
+            assert p.cells().getFirst().commandLength()==p.cells().getFirst().command().length();
             assert p.cells().getFirst().command().contains("[I;0,0,"+g/2+",0,"+g+","+g+","+g+"]");
         }
         assert sample(16,"stone=r<0").cells().isEmpty();
         var sphere = sample(16,"gold_block=r<0.2;glass=r<0.48");
+        assert sphere.cells().getFirst().commandLength()==sphere.cells().getFirst().command().length();
+        // Verify CSG, axis/abs, coarse @grid, and transform classify equivalence
+        assert Plan.sample(0,0,0,3,3,3,8,"stone=box(2.5,2.5,2.5) && !cylinder(0.6,3)",id->{}).voxels()
+            == Plan.sample(0,0,0,3,3,3,8,"stone=abs(x)<=1.25 && abs(y)<=1.25 && abs(z)<=1.25 && !(sqrt(x^2+z^2)<=0.6 && abs(y)<=1.5)",id->{}).voxels();
+        assert Plan.sample(0,0,0,3,1,1,1,"stone=abs(x)<=0",id->{}).voxels()==1;
+        assert Plan.sample(0,0,0,3,1,1,1,"stone=abs(x)>0",id->{}).voxels()==2;
+        assert Plan.sample(0,0,0,3,3,3,16,"stone@4=sphere(1.2);glass@8=box(2.5,2.5,2.5)",id->{}).voxels()
+            == Plan.sample(0,0,0,3,3,3,8,"stone@4=sphere(1.2);glass=box(2.5,2.5,2.5)",id->{}).voxels() * 8L;
         String command = sphere.cells().getFirst().command();
         assert command.startsWith("setblock -3 70 4 littletiles:tiles{") && command.endsWith(" keep");
         var tag = net.minecraft.nbt.TagParser.parseTag(command.substring(command.indexOf('{'),command.lastIndexOf('}')+1));

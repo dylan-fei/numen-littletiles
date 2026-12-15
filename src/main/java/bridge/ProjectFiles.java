@@ -4,9 +4,11 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 
 /** Content-addressed project index. Only one partition needs to be resident while rendering. */
 final class ProjectFiles {
+    private static final Pattern HEX32 = Pattern.compile("[a-f0-9]{32}");
     record Index(String id,Path dir,Plan.Spec bounds,List<String> ids,long blocks,long voxels,long boxes) {
         Bridge.Report report(Studio studio,long placed) {
             return new Bridge.Report(blocks,voxels,boxes,-1,placed,id,studio.relative(dir),
@@ -25,7 +27,7 @@ final class ProjectFiles {
     private void checkParts(int n) {
         if(limits.parts>0 && n>limits.parts) throw new IllegalArgumentException("maxProjectParts="+limits.parts+" exceeded");
     }
-    private static boolean valid(String id) { return id.matches("[a-f0-9]{32}"); }
+    private static boolean valid(String id) { return HEX32.matcher(id).matches(); }
     String list() throws IOException {
         if(!Files.isDirectory(root)) return "";
         try(var files=Files.list(root)) {
@@ -59,17 +61,25 @@ final class ProjectFiles {
         if(single && index.blocks>limits.options.singleLimit())
             throw new IllegalArgumentException("singleMaxBlocks="+limits.options.singleLimit()+" exceeded. Select batched.");
         long count=0,boxes=0,voxels=0,bytes=0;
-        var cells=new ArrayList<Plan.Cell>();
-        for(String id:index.ids) {
-            var d=parts.load(id);
-            count+=d.plan().cells().size(); boxes+=d.plan().boxes(); voxels+=d.plan().voxels();
-            if(single) for(var c:d.plan().cells()) {
-                if((bytes+=Limits.cost(c))>limits.memory) throw new IllegalArgumentException("Single-write memory budget exceeded. Select batched.");
-                cells.add(c);
+        var cells=single?new ArrayList<Plan.Cell>():null;
+        Studio.Draft first=null;
+        for(int i=0;i<index.ids.size();i++) {
+            String id=index.ids.get(i);
+            if(single || i==0) {
+                var d=parts.load(id);
+                if(i==0) first=d;
+                count+=d.plan().cells().size(); boxes+=d.plan().boxes(); voxels+=d.plan().voxels();
+                if(single) for(var c:d.plan().cells()) {
+                    if((bytes+=Limits.cost(c))>limits.memory) throw new IllegalArgumentException("Single-write memory budget exceeded. Select batched.");
+                    cells.add(c);
+                }
+            } else {
+                var pc=parts.validatePart(id);
+                count+=pc.blocks(); boxes+=pc.boxes(); voxels+=pc.voxels();
             }
         }
         if(count!=index.blocks||boxes!=index.boxes||voxels!=index.voxels) throw new IOException("Project count mismatch");
-        if(!single) return parts.load(index.ids.getFirst());
+        if(!single) return first;
         return new Studio.Draft(index.id,index.bounds,new Plan(List.copyOf(cells),voxels,Math.toIntExact(boxes)),index.dir,"");
     }
 

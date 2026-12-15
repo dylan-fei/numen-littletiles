@@ -11,9 +11,9 @@ import javax.imageio.ImageIO;
 final class Preview {
     private static final int W=960,H=768;
     private final BufferedImage img=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+    private final int[] pixels=((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
     private final float[] depth=new float[W*H];
     private final double ax,az,bx,by,bz,cx,cy,cz,scale,mx,my,mz;
-    private record Point(double x,double y,double d) {}
 
     record Marker(double x,double y,double z) {}
     static java.util.List<Marker> markers(Plan plan) {
@@ -49,25 +49,32 @@ final class Preview {
         for (int i=0;i<W;i+=32) for(int j=0;j<H;j+=32) g.fillRect(i,j,1,1);
         g.dispose();
     }
-    private Point project(double x,double y,double z) {
-        x-=mx; y-=my; z-=mz;
-        return new Point(W*.5+scale*(ax*x+az*z),H*.5+scale*(bx*x+by*y+bz*z),cx*x+cy*y+cz*z);
-    }
-    private void face(Point a,Point b,Point c,int rgb) {
-        double ux=b.x-a.x,uy=b.y-a.y,vx=c.x-a.x,vy=c.y-a.y;
+    private void face(double axp,double ayp,double ad,double bxp,double byp,double bd,double cxp,double cyp,double cd,int rgb) {
+        double ux=bxp-axp,uy=byp-ayp,vx=cxp-axp,vy=cyp-ayp;
         double det=ux*vy-uy*vx;
         if(Math.abs(det)<1e-8) return;
-        int x0=(int)Math.floor(a.x+Math.min(0,ux)+Math.min(0,vx));
-        int x1=(int)Math.ceil(a.x+Math.max(0,ux)+Math.max(0,vx));
-        int y0=(int)Math.floor(a.y+Math.min(0,uy)+Math.min(0,vy));
-        int y1=(int)Math.ceil(a.y+Math.max(0,uy)+Math.max(0,vy));
-        for(int y=Math.max(0,y0);y<Math.min(y1,H);y++) for(int x=Math.max(0,x0);x<Math.min(x1,W);x++) {
-            double dx=x+.5-a.x,dy=y+.5-a.y;
-            double u=(dx*vy-dy*vx)/det,v=(dy*ux-dx*uy)/det;
-            if(u< -1e-8||u>1.00000001||v< -1e-8||v>1.00000001) continue;
-            float z=(float)(a.d+u*(b.d-a.d)+v*(c.d-a.d));
-            int i=y*W+x;
-            if(z>depth[i]) { depth[i]=z; img.setRGB(x,y,rgb); }
+        int x0=Math.max(0,(int)Math.floor(axp+Math.min(0,ux)+Math.min(0,vx)));
+        int x1=Math.min(W,(int)Math.ceil(axp+Math.max(0,ux)+Math.max(0,vx)));
+        if(x0>=x1) return;
+        int y0=Math.max(0,(int)Math.floor(ayp+Math.min(0,uy)+Math.min(0,vy)));
+        int y1=Math.min(H,(int)Math.ceil(ayp+Math.max(0,uy)+Math.max(0,vy)));
+        if(y0>=y1) return;
+        double invDet=1.0/det;
+        double dux=vy*invDet,duy=-vx*invDet,dvx=-uy*invDet,dvy=ux*invDet;
+        double bda=bd-ad,cda=cd-ad;
+        double dx0=x0+.5-axp;
+        for(int y=y0;y<y1;y++) {
+            double dy=y+.5-ayp;
+            double u=dx0*dux+dy*duy,v=dx0*dvx+dy*dvy;
+            int row=y*W;
+            for(int x=x0;x<x1;x++) {
+                if(u>= -1e-8 && u<=1.00000001 && v>= -1e-8 && v<=1.00000001) {
+                    float z=(float)(ad+u*bda+v*cda);
+                    int i=row+x;
+                    if(z>depth[i]) { depth[i]=z; pixels[i]=rgb; }
+                }
+                u+=dux; v+=dvx;
+            }
         }
     }
     static int color(String id) {
@@ -77,14 +84,17 @@ final class Preview {
         return Color.HSBtoRGB((id.hashCode()&65535)/65536f,.48f,.87f)&0xffffff;
     }
     private void draw(Plan.Cell cell,Plan.Box box,int col) {
-        double g=cell.grid();
-        double x=cell.x()+(cx>=0?box.u():box.x())/g, X=cell.x()+(cx>=0?box.x():box.u())/g;
-        double y=cell.y()+box.v()/g,Y=cell.y()+box.y()/g;
-        double z=cell.z()+(cz>=0?box.w():box.z())/g,Z=cell.z()+(cz>=0?box.z():box.w())/g;
-        Point p=project(x,y,z),a=project(X,y,z),b=project(x,Y,z),c=project(x,y,Z);
-        face(p,a,c,col);
-        face(p,a,b,((col&0xfcfcfc)>>>2)*3);
-        face(p,b,c,(col&0xfefefe)>>>1);
+        double invG=1.0/cell.grid();
+        double x=cell.x()+(cx>=0?box.u():box.x())*invG-mx, X=cell.x()+(cx>=0?box.x():box.u())*invG-mx;
+        double y=cell.y()+box.v()*invG-my, Y=cell.y()+box.y()*invG-my;
+        double z=cell.z()+(cz>=0?box.w():box.z())*invG-mz, Z=cell.z()+(cz>=0?box.z():box.w())*invG-mz;
+        double px=W*.5+scale*(ax*x+az*z), py=H*.5+scale*(bx*x+by*y+bz*z), pd=cx*x+cy*y+cz*z;
+        double aX=W*.5+scale*(ax*X+az*z), aY=H*.5+scale*(bx*X+by*y+bz*z), aD=cx*X+cy*y+cz*z;
+        double bX=px,                     bY=H*.5+scale*(bx*x+by*Y+bz*z), bD=cx*x+cy*Y+cz*z;
+        double cX=W*.5+scale*(ax*x+az*Z), cY=H*.5+scale*(bx*x+by*y+bz*Z), cD=cx*x+cy*y+cz*Z;
+        face(px,py,pd,aX,aY,aD,cX,cY,cD,col);
+        face(px,py,pd,aX,aY,aD,bX,bY,bD,((col&0xfcfcfc)>>>2)*3);
+        face(px,py,pd,bX,bY,bD,cX,cY,cD,(col&0xfefefe)>>>1);
     }
     static void render(Plan.Spec spec,Plan model,Path file,int view) throws IOException {
         Preview p=new Preview(spec,view);

@@ -13,23 +13,36 @@ final class Volumes {
         for(int y=b.y()*d;y<b.v()*d;y++) for(int z=b.z()*d;z<b.w()*d;z++)
             Arrays.fill(field,(y*g+z)*g+b.x()*d,(y*g+z)*g+b.u()*d,id);
     }
+    static void paint(short[] field,int g,int source,Plan.Box b,short id) {
+        int d=g/source;
+        for(int y=b.y()*d;y<b.v()*d;y++) for(int z=b.z()*d;z<b.w()*d;z++)
+            Arrays.fill(field,(y*g+z)*g+b.x()*d,(y*g+z)*g+b.u()*d,id);
+    }
     static Plan.Cell resolve(Plan.Cell desired,Snapshot current,String mode,Limits limits) {
         if(current==Snapshot.AIR) return desired;
         int g=Math.max(desired.grid(),current.grid);
         if(g>limits.grid || Integer.bitCount(g)!=1) throw new IllegalArgumentException("Unsupported existing grid");
-        String[] wanted=new String[g*g*g];
-        desired.parts().forEach((id,boxes)->boxes.forEach(b->paint(wanted,g,desired.grid(),b,id)));
+        var index=new HashMap<String,Short>();
+        var names=new ArrayList<String>();
+        names.add(null);
+        short[] wanted=new short[g*g*g];
+        for(var e:desired.parts().entrySet()) {
+            short id=index.computeIfAbsent(e.getKey(),k->{ names.add(k); return (short)(names.size()-1); });
+            for(var b:e.getValue()) paint(wanted,g,desired.grid(),b,id);
+        }
         if(mode.equals("resume")) {
-            String[] existing=new String[wanted.length];
+            short[] existing=new short[wanted.length];
             for(var entry:current.tiles) {
                 if(entry.color!=-1) throw new IllegalArgumentException("Tinted cell differs");
-                paint(existing,g,current.grid,entry.box,entry.material);
+                Short id=index.get(entry.material);
+                if(id==null) throw new IllegalArgumentException("Existing cell differs at "+desired.x()+","+desired.y()+","+desired.z());
+                paint(existing,g,current.grid,entry.box,id);
             }
             if(!Arrays.equals(wanted,existing)) throw new IllegalArgumentException("Existing cell differs at "+desired.x()+","+desired.y()+","+desired.z());
             return null;
         }
-        for(var entry:current.tiles) paint(wanted,g,current.grid,entry.box,null);
-        var out=Plan.cell(desired.x(),desired.y(),desired.z(),g,Plan.merge(wanted,g,limits));
+        for(var entry:current.tiles) paint(wanted,g,current.grid,entry.box,(short)0);
+        var out=Plan.cell(desired.x(),desired.y(),desired.z(),g,Plan.merge(wanted,names.toArray(String[]::new),g,limits));
         if(mode.equals("append")) {
             int d=g/desired.grid();
             if(out==null || out.voxels()!=desired.voxels()*d*d*d)

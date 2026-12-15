@@ -209,7 +209,7 @@ final class Construction implements Task {
             long deadline=System.nanoTime()+options.micros()*1000L;
             var cells=draft.plan().cells();
             for(int steps=0;scanned<cells.size()||!clipping.isEmpty();steps++) {
-                if(steps>0 && (steps>=64 || System.nanoTime()>=deadline)) return TaskState.RUNNING;
+                if(steps>0 && (steps>=256 || System.nanoTime()>=deadline)) return TaskState.RUNNING;
                 if(!clipping.isEmpty() && (clipping.peek().isDone()||scanned>=cells.size()||clipping.size()>=16)) {
                     if(!clipping.peek().isDone()) return TaskState.RUNNING;
                     var clipped=clipping.removeFirst().getNow(null);
@@ -242,7 +242,7 @@ final class Construction implements Task {
             int budget=options.allowance(changes.size(),ms);
             phase="permissions";
             for(int n=0;authorized<changes.size();n++) {
-                if(n>0&&(n>=16||System.nanoTime()>=deadline)) return TaskState.RUNNING;
+                if(n>0&&(n>=128||System.nanoTime()>=deadline)) return TaskState.RUNNING;
                 var change=changes.get(authorized);
                 verify(change);
                 for(var permit:gate.permitAll(Site.actions(player,change,undo))) {

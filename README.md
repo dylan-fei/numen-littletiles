@@ -108,7 +108,11 @@ A grid of 32 costs 32³ samples per block, giving a theoretical 16384 blocks per
 - keep uses Numen command permissions and setblock keep on air without consuming inventory. resume skips identical cells and fills empty cells.
 - append requires free space. fill clips overlapping regions. Both use Numen placement permissions and native LittleTiles actions and can consume materials in survival. Unsupported structures and states are refused.
 - Neither write mode provides transactional rollback. Single mode can cause a long tick. Batched writes slow down as tick duration rises.
-- Background workers handle sampling, merging, draft edits, persistence and rendering. Worker counts adapt to CPU load, heap headroom and tick time. Conservative distance bounds allow octree subdivision for supported single solids. World access, game registries, permissions and block updates remain on the server thread.
+- Background workers handle sampling, merging, draft edits, persistence and rendering. Worker counts adapt to CPU load, heap headroom and tick time.
+- Formula evaluation applies constant folding and conservative 3-valued spatial pruning (octree subdivision with leaf flat loops) across solids, `move`/`turn`/`mirror` transforms, CSG logic (`&&`, `||`, `!`), axis/radius comparisons and shape bounding boxes. Rules with coarser `@grid` evaluate at their own grid resolution and rescale merged boxes instead of re-evaluating every fine microcell.
+- Geometry merging, edits and volume clipping use reusable compact `short[]` voxel buffers. `setblock` command strings are built lazily on demand, `blueprint.snbt` streams directly to disk in parallel with direct pixel-buffer four-view PNG rendering, and content-addressed cache hits skip redundant re-renders.
+- `workspace.combine` reuses or rescales non-overlapping cells without voxel unpacking, and batched `project.commit` preflight streams part validation without loading every partition into memory.
+- World access, game registries, permissions and block updates remain on the server thread, using cached block/material lookups, lightweight `/setblock` permission probes for `keep` and `microsPerTick`-bounded checking and authorization passes.
 
 ## Build and test
 

@@ -12,6 +12,19 @@ final class Geometry {
             double h=size/2, d=distance.at(x+h,y+h,z+h);
             return d>0.867*size ? -1 : d< -0.867*size ? 1 : 0;
         }
+        public boolean canClassify() { return true; }
+        public boolean isSafe() { return true; }
+    }
+    private static Node bounded(double minX,double maxX,double minY,double maxY,double minZ,double maxZ,Node body) {
+        return new Node() {
+            public double at(double x,double y,double z) { return body.at(x,y,z); }
+            public int classify(double x,double y,double z,double s) {
+                if (x>=maxX || x+s<=minX || y>=maxY || y+s<=minY || z>=maxZ || z+s<=minZ) return -1;
+                return 0;
+            }
+            public boolean canClassify() { return true; }
+            public boolean isSafe() { return true; }
+        };
     }
     static boolean known(String name) {
         return switch(name) {
@@ -47,33 +60,49 @@ final class Geometry {
             case "sphere" -> new Solid((x,y,z)->Math.sqrt(x*x+y*y+z*z)-a);
             case "cylinder" -> new Solid((x,y,z)->Math.max(Math.sqrt(x*x+z*z)-a,Math.abs(y)-b/2));
             case "torus" -> new Solid((x,y,z)->Math.hypot(Math.sqrt(x*x+z*z)-a,y)-b);
-            case "ellipsoid" -> (x,y,z)-> x*x/(a*a)+y*y/(b*b)+z*z/(c*c)<=1 ? 1 : 0;
-            case "cone" -> (x,y,z)-> Math.abs(y)<=b/2 && Math.hypot(x,z)<=a*(.5-y/b) ? 1 : 0;
-            case "arch" -> (x,y,z)-> y>=0 && Math.abs(z)<=c/2 && Math.abs(Math.hypot(x,y)-a)<=b/2 ? 1 : 0;
-            case "wedge" -> (x,y,z)->Math.abs(x)<=a/2 && Math.abs(z)<=c/2 && y>=-b/2 && y<=b*x/a ? 1 : 0;
+            case "ellipsoid" -> bounded(-a,a,-b,b,-c,c,(x,y,z)-> x*x/(a*a)+y*y/(b*b)+z*z/(c*c)<=1 ? 1 : 0);
+            case "cone" -> bounded(-a,a,-b/2,b/2,-a,a,(x,y,z)-> Math.abs(y)<=b/2 && Math.hypot(x,z)<=a*(.5-y/b) ? 1 : 0);
+            case "arch" -> bounded(-(a+b/2),a+b/2,0,a+b/2,-c/2,c/2,(x,y,z)-> y>=0 && Math.abs(z)<=c/2 && Math.abs(Math.hypot(x,y)-a)<=b/2 ? 1 : 0);
+            case "wedge" -> bounded(-a/2,a/2,-b/2,b/2,-c/2,c/2,(x,y,z)->Math.abs(x)<=a/2 && Math.abs(z)<=c/2 && y>=-b/2 && y<=b*x/a ? 1 : 0);
             case "spiral" -> (x,y,z)->Math.hypot(Math.hypot(x,z)-a,
                 wrap(y-b*Math.atan2(z,x)/(2*Math.PI),b))<=c ? 1 : 0;
-            case "extrude" -> (x,y,z)->Math.abs(y)<=a/2 && last.at(x,0,z)!=0 ? 1 : 0;
+            case "extrude" -> new Node() {
+                public double at(double x,double y,double z) { return Math.abs(y)<=a/2 && last.at(x,0,z)!=0 ? 1 : 0; }
+                public int classify(double x,double y,double z,double s) {
+                    return (y>=a/2 || y+s<=-a/2) ? -1 : 0;
+                }
+                public boolean canClassify() { return true; }
+                public boolean isSafe() { return last.isSafe(); }
+            };
             case "polygon" -> {
                 if(a<3||a!=Math.rint(a)) throw new IllegalArgumentException("polygon needs at least three sides");
-                yield (x,y,z)->Math.abs(y)<=c/2 && Math.hypot(x,z)*Math.cos(wrap(Math.atan2(z,x),2*Math.PI/a))<=b ? 1 : 0;
+                double r=b/Math.cos(Math.PI/a);
+                yield bounded(-r,r,-c/2,c/2,-r,r,(x,y,z)->Math.abs(y)<=c/2 && Math.hypot(x,z)*Math.cos(wrap(Math.atan2(z,x),2*Math.PI/a))<=b ? 1 : 0);
             }
             case "shell" -> {
                 if (!(last instanceof Solid solid)) throw new IllegalArgumentException("shell needs a box, sphere, cylinder or torus");
                 yield new Solid((x,y,z)->Math.abs(solid.distance.at(x,y,z))-a/2);
             }
-            case "move" -> new Node() {
-                public double at(double x,double y,double z) { return last.at(x-a,y-b,z-c); }
-                public int classify(double x,double y,double z,double s) { return last.classify(x-a,y-b,z-c,s); }
-            };
+            case "move" -> last instanceof Solid solid
+                ? new Solid((x,y,z)->solid.distance.at(x-a,y-b,z-c))
+                : new Node() {
+                    public double at(double x,double y,double z) { return last.at(x-a,y-b,z-c); }
+                    public int classify(double x,double y,double z,double s) { return last.classify(x-a,y-b,z-c,s); }
+                    public boolean canClassify() { return last.canClassify(); }
+                    public boolean isSafe() { return last.isSafe(); }
+                };
             case "turn" -> {
                 double cos=Math.cos(a), sin=Math.sin(a);
-                yield (x,y,z)-> last.at(cos*x-sin*z,y,sin*x+cos*z);
+                yield last instanceof Solid solid
+                    ? new Solid((x,y,z)->solid.distance.at(cos*x-sin*z,y,sin*x+cos*z))
+                    : (x,y,z)-> last.at(cos*x-sin*z,y,sin*x+cos*z);
             }
             case "repeat" -> (x,y,z)->last.at(wrap(x,a),wrap(y,b),wrap(z,c));
             case "mirror" -> {
                 if (a!=1 && a!=2 && a!=3) throw new IllegalArgumentException("mirror axis is 1, 2 or 3");
-                yield (x,y,z)->last.at(a==1?Math.abs(x):x,a==2?Math.abs(y):y,a==3?Math.abs(z):z);
+                yield last instanceof Solid solid
+                    ? new Solid((x,y,z)->solid.distance.at(a==1?Math.abs(x):x,a==2?Math.abs(y):y,a==3?Math.abs(z):z))
+                    : (x,y,z)->last.at(a==1?Math.abs(x):x,a==2?Math.abs(y):y,a==3?Math.abs(z):z);
             }
             default -> throw new IllegalArgumentException(name);
         };

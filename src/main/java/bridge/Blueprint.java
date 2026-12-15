@@ -1,11 +1,62 @@
 package bridge;
 
 import net.minecraft.nbt.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.util.*;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 
 /** LittleGroup SNBT for plain non-structure cuboids. Coordinates relative to the draft origin. */
 final class Blueprint {
+    private static final Pattern FILE_NAME = Pattern.compile("[a-zA-Z0-9_-]{1,64}[.]snbt");
+
+    static void write(Path file, Plan.Spec spec, Plan model) throws IOException {
+        int g=spec.grid(),minX=Integer.MAX_VALUE,minY=minX,minZ=minX,maxX=0,maxY=0,maxZ=0;
+        var byMat=new LinkedHashMap<String,List<Plan.Cell>>();
+        for(var c:model.cells()) {
+            int x=(c.x()-spec.ox())*g,y=(c.y()-spec.oy())*g,z=(c.z()-spec.oz())*g;
+            for(var e:c.parts().entrySet()) {
+                byMat.computeIfAbsent(e.getKey(),k->new ArrayList<>()).add(c);
+                for(var b:e.getValue()) {
+                    minX=Math.min(minX,x+b.x());minY=Math.min(minY,y+b.y());minZ=Math.min(minZ,z+b.z());
+                    maxX=Math.max(maxX,x+b.u());maxY=Math.max(maxY,y+b.v());maxZ=Math.max(maxZ,z+b.w());
+                }
+            }
+        }
+        if(model.cells().isEmpty()) minX=minY=minZ=0;
+        var sb=new StringBuilder(65536);
+        try(var out=new BufferedOutputStream(Files.newOutputStream(file),65536)) {
+            sb.append("{boxes:").append(model.boxes())
+              .append(",grid:").append(g)
+              .append(",min:[I;").append(minX).append(',').append(minY).append(',').append(minZ)
+              .append("],size:[I;").append(maxX-minX).append(',').append(maxY-minY).append(',').append(maxZ-minZ)
+              .append("],t:{");
+            boolean firstMat=true;
+            for(var e:byMat.entrySet()) {
+                if(!firstMat) sb.append(',');
+                firstMat=false;
+                String id=e.getKey();
+                sb.append('"').append(id).append("\":[[I;-1]");
+                for(var c:e.getValue()) {
+                    int x=(c.x()-spec.ox())*g,y=(c.y()-spec.oy())*g,z=(c.z()-spec.oz())*g;
+                    for(var b:c.parts().get(id)) {
+                        sb.append(",[I;").append(x+b.x()).append(',').append(y+b.y()).append(',').append(z+b.z())
+                          .append(',').append(x+b.u()).append(',').append(y+b.v()).append(',').append(z+b.w()).append(']');
+                        if(sb.length()>=57344) {
+                            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                            sb.setLength(0);
+                        }
+                    }
+                }
+                sb.append(']');
+            }
+            sb.append("},tiles:").append(byMat.size()).append('}');
+            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
     static CompoundTag export(Plan.Spec spec,Plan model) {
         var group=new CompoundTag();
         var tiles=new CompoundTag();
@@ -31,7 +82,7 @@ final class Blueprint {
     }
 
     static Models.Design read(Path imports,String file,int x,int y,int z,BooleanSupplier stop,Limits limits) throws Exception {
-        if(!file.matches("[a-zA-Z0-9_-]{1,64}[.]snbt")) throw new IllegalArgumentException("Expected a simple .snbt filename");
+        if(!FILE_NAME.matcher(file).matches()) throw new IllegalArgumentException("Expected a simple .snbt filename");
         Path path=imports.resolve(file);
         if(Files.isSymbolicLink(path)||!Files.isRegularFile(path)||Files.size(path)>limits.importBytes)
             throw new IllegalArgumentException("Missing or oversized blueprint in imports/");
@@ -56,7 +107,7 @@ final class Blueprint {
         int[] max=new int[3];
         int count=0;
         for(String id:tiles.getAllKeys()) {
-            if(id.length()>192||!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IllegalArgumentException("Invalid block ID");
+            if(id.length()>192||!Plan.BLOCK_ID.matcher(id).matches()) throw new IllegalArgumentException("Invalid block ID");
             var list=tiles.getList(id,11);
             if(list.size()<2||list.getIntArray(0).length!=1) throw new IllegalArgumentException("Expected color prefix");
             for(int i=0;i<list.size();i++) {

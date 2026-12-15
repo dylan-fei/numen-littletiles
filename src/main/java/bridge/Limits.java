@@ -68,7 +68,7 @@ final class Limits {
     static class PartitionFull extends IllegalArgumentException {
         PartitionFull(String message) { super(message); }
     }
-    static long cost(Plan.Cell c) { return 2L*c.command().length()+512+96L*c.boxes(); }
+    static long cost(Plan.Cell c) { return 2L*c.commandLength()+512+96L*c.boxes(); }
     void checkCounts(long count,long bytes) {
         if(count>boxes) throw new PartitionFull("maxBoxes="+boxes+" exceeded");
         if(bytes>memory) throw new PartitionFull("Plan budget exceeded: "+memory+" bytes");

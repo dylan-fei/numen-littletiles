@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import team.creative.creativecore.common.util.math.base.Facing;
 import team.creative.littletiles.common.action.*;
@@ -22,16 +23,22 @@ import team.creative.littletiles.common.math.vec.LittleVecGrid;
 import team.creative.littletiles.common.placement.*;
 import team.creative.littletiles.common.placement.mode.PlacementMode;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Server-thread boundary. The worker pool never receives a Level or a player. */
 final class Site {
+    private static final Map<String,BlockState> MATERIALS=new ConcurrentHashMap<>();
+    private static final Map<Block,String> BLOCK_IDS=new ConcurrentHashMap<>();
     record Change(Plan.Cell cell,Volumes.Snapshot before,boolean command) {
         BlockPos pos() { return new BlockPos(cell.x(),cell.y(),cell.z()); }
     }
     static BlockState material(String id) {
+        var cached=MATERIALS.get(id);
+        if(cached!=null) return cached;
         var state=BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(id))
             .orElseThrow(()->new IllegalArgumentException("Unknown material "+id)).defaultBlockState();
         if(state.isAir() || !LittleAction.isBlockValid(state)) throw new IllegalArgumentException("Invalid LittleTiles material "+id);
+        MATERIALS.put(id,state);
         return state;
     }
 
@@ -46,8 +53,10 @@ final class Site {
         for(var parent:be.groups()) {
             if(parent.isStructure()) return null;
             for(var tile:parent) {
-                String id=BuiltInRegistries.BLOCK.getKey(tile.getState().getBlock()).toString();
-                if(!tile.getState().equals(tile.getState().getBlock().defaultBlockState())) return null;
+                var state=tile.getState();
+                var block=state.getBlock();
+                if(!state.equals(block.defaultBlockState())) return null;
+                String id=BLOCK_IDS.computeIfAbsent(block,b->BuiltInRegistries.BLOCK.getKey(b).toString());
                 for(var box:tile) {
                     if(box.getClass()!=LittleBox.class || tiles.size()>=limits.existing ||
                         box.minX<0||box.minY<0||box.minZ<0||box.maxX>g||box.maxY>g||box.maxZ>g) return null;
@@ -64,12 +73,13 @@ final class Site {
     }
     static List<Action> actions(NumenPlayer player,Change change,boolean undo) {
         if(change.command) {
-            String line=command(change,undo);
-            if(line.length()>30000) throw new IllegalArgumentException("Long command. Use native append.");
+            if(!undo && change.cell.commandLength()>30000) throw new IllegalArgumentException("Long command. Use native append.");
+            String probe=undo ? command(change,true)
+                : "setblock "+change.cell.x()+" "+change.cell.y()+" "+change.cell.z()+" littletiles:tiles keep";
             var dispatcher=player.serverLevel().getServer().getCommands().getDispatcher();
-            String reason=CommandApi.problem(dispatcher,line,player.createCommandSourceStack());
+            String reason=CommandApi.problem(dispatcher,probe,player.createCommandSourceStack());
             if(reason!=null) throw new IllegalArgumentException(reason);
-            return List.of(Action.command(line,dispatcher.getRoot()));
+            return List.of(Action.command(command(change,undo),dispatcher.getRoot()));
         }
         BlockPos pos=change.pos();
         var current=player.serverLevel().getBlockState(pos);
