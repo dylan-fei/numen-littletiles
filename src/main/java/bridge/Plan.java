@@ -41,6 +41,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         Map<String,List<Box>> parts() { return parts; }
         int voxels() { return voxels; }
         int boxes() { return boxes; }
+        boolean inclined() { return boxes==1 && parts.values().iterator().next().getFirst().roof()!=null; }
         int commandLength() { return commandLength; }
         String preparedCommand() {
             String s=command;
@@ -61,7 +62,9 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
                 sb.append('"').append(entry.getKey()).append("\":[[I;-1]");
                 for (Box b : entry.getValue()) {
                     sb.append(",[I;0,").append(b.x()).append(',').append(b.y()).append(',').append(b.z())
-                      .append(',').append(b.u()).append(',').append(b.v()).append(',').append(b.w()).append(']');
+                      .append(',').append(b.u()).append(',').append(b.v()).append(',').append(b.w());
+                    if(b.roof()!=null) sb.append(b.roof().suffix(grid));
+                    sb.append(']');
                 }
                 sb.append(']');
             }
@@ -84,9 +87,10 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             return "Cell["+x+","+y+","+z+",grid="+grid+",boxes="+boxes+",voxels="+voxels+"]";
         }
     }
-    record Box(int x, int y, int z, int u, int v, int w) {
+    record Box(int x, int y, int z, int u, int v, int w, Roof roof) {
+        Box(int x,int y,int z,int u,int v,int w) { this(x,y,z,u,v,w,null); }
         String tag() { return "[I;0,"+x+","+y+","+z+","+u+","+v+","+w+"]"; }
-        int volume() { return (u-x)*(v-y)*(w-z); }
+        int volume() { return roof==null?(u-x)*(v-y)*(w-z):(int)Math.round((roof.nw()+roof.se())*.5*u*w); }
     }
     record Spec(int ox,int oy,int oz,int sx,int sy,int sz,int grid,String rules) {
         int volume() { return sx*sy*sz; }
@@ -323,6 +327,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             for (Box box : entry.getValue()) {
                 cmdLen += 12 + digits(box.x()) + digits(box.y()) + digits(box.z())
                              + digits(box.u()) + digits(box.v()) + digits(box.w());
+                if(box.roof()!=null) cmdLen+=box.roof().suffix(g).length();
                 voxels += box.volume();
                 boxes++;
             }

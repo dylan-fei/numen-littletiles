@@ -22,6 +22,15 @@ final class Volumes {
         if(current==Snapshot.AIR) return desired;
         int g=Math.max(desired.grid(),current.grid);
         if(g>limits.grid || Integer.bitCount(g)!=1) throw new IllegalArgumentException("Unsupported existing grid");
+        if(desired.inclined() || current.tiles.stream().anyMatch(t->t.box.roof()!=null)) {
+            if(desired.inclined() && mode.equals("resume") && current.tiles.size()==1) {
+                var t=current.tiles.getFirst();
+                var parts=desired.parts().get(t.material);
+                if(t.color==-1 && parts!=null && t.box.roof()!=null &&
+                    t.box.roof().scale(g/current.grid).equals(parts.getFirst().roof().scale(g/desired.grid()))) return null;
+            }
+            throw new IllegalArgumentException("Slopes require an empty cell or identical resume");
+        }
         var index=new HashMap<String,Short>();
         var names=new ArrayList<String>();
         names.add(null);

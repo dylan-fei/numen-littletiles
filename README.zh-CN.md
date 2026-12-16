@@ -10,7 +10,7 @@ NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑
 
 ## 快速开始
 
-使用同一个伙伴，先在 Numen ApiSearch 查询 `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`，使用 Lua 执行 `print(littletiles.formula.limits())` 查看生效限制，再使用 `print(littletiles.formula.grids())`。模组随包提供 [Agent 技能](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md)。每段程序首次调用时还会通过非紧急事件发送正文。
+使用同一个伙伴，先在 Numen ApiSearch 查询 `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`，使用 Lua 执行 `print(littletiles.formula.limits())` 查看生效限制，再使用 `print(littletiles.formula.grids())`。模组随包提供 [Agent 技能](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md)。按伙伴实体和主人登录状态首次发送完整指南，后续只推送变化的设置。仅重连 MCP 不重发。
 
 下面的例子只生成草稿。选择目标最小角和受支持的精度。
 
@@ -29,6 +29,33 @@ print(w.commit(id, "keep"))
 ```
 
 草稿保存在游戏目录的 `numen-littletiles-workspaces/`，按拥有者、伙伴、世界目录和维度隔离。目录名称使用摘要。模型编号取模型 SHA-256 的前 128 位，提交时重新验证。草稿长期保留，移动世界目录会改变工作区定位。模型文件和图片不要手工覆盖，外部蓝图放在工作区的 imports 子目录内。
+
+## 原生斜面与组件库
+
+以下接口位于 `littletiles.design`。它们只处理工作区，检查新草稿后再用完整编号执行 workspace.commit。每段程序只启动一项长任务。
+
+```lua
+local d = littletiles.design
+local ramp = d.slope(0,80,0,16,"stone","east")
+print(ramp.id, ramp.folder)
+```
+
+| 接口 | 效果 |
+|---|---|
+| `slope(x,y,z,grid,material,direction)` | 一个原生变形盒，east、west、north、south 指高边 |
+| `corners(x,y,z,grid,material,nw,ne,se,sw)` | 从西北角顺时针指定四个顶点的高度，单位微格，范围 0 到 grid。西北＋东南须等于东北＋西南 |
+| `profile(x,y,z,16,material,{0,8,16,8,0},3)` | 沿 X 正向连续四段原生平面，沿 Z 正向延伸三格 |
+| `bind("cap",id)`、`catalog()` | 保存或更新组件名，列出最多 100 个名称及编号。名称以小写英文字母开头，可含数字、下划线和连字符 |
+| `array("cap",4,3,0,0)` | 沿 X 每隔三格重复，共四份，含原件 |
+| `compose("base=foundation,top=cap")` | 按保存坐标组合互不重叠的组件。等号右侧可填编号或名称 |
+| `tree(id)`、`revise(id,"top","newcap")` | 查看子节点，或按替换件的保存坐标替换一个直接子节点，生成新草稿 |
+| `focus(id,x,y,z,w,h,d,"front")` | 用世界坐标框选局部，尺寸全零表示整图。details 返回图片相对路径 |
+
+组合草稿可以嵌套。修改复用已保存的子模型，重新合并并渲染父稿，不重算原公式。组件改名或重新绑定不影响旧稿。一般回执省略轮廓及材质表，需要时用 workspace.inspect 查看。局部预览根据跨度与盒数自动选择 480、720 或 960 像素宽。
+
+原生坡面独占一格，目标需为空，续建可跳过相同坡面。拒绝对坡面做同格裁剪和重叠布尔运算。体积按微格四舍五入。公式 wedge 仍为阶梯近似。新版可读取旧的普通草稿，含斜面草稿需新版读取。
+
+[Lua 模板示例](examples/builder.lua) 包含柱、窗、屋顶、亭、穹顶、波面和阵列。littletiles.builder 的 slope 创建草稿，其他函数返回规则字符串。
 
 ## 大型项目
 
@@ -73,7 +100,7 @@ print(d.id,d.folder,d.details)
 - sphere(r)、box(w,h,d)、cylinder(r,h)、cone(r,h)、ellipsoid(rx,ry,rz)、torus(R,r)、arch(r,厚度,深度)、wedge(w,h,d)、polygon(边数,内切半径,高度)、spiral(半径,螺距,管半径)。
 - move(dx,dy,dz,形状)、turn(绕Y轴弧度,形状)、mirror(轴序号,形状)、repeat(x周期,y周期,z周期,形状)、extrude(高度,水平截面)、shell(厚度,形状)。shell 支持球、盒、圆柱和环体。
 - union 保留重叠处左材质，append 禁止重叠，overwrite 优先右侧，subtract 从左侧扣除右侧，intersect 保留交集，replace 只替换相交区域的材质。以上只编辑草稿。
-- 每份草稿导出 blueprint.snbt。仅支持普通轴对齐长方体子集。斜面与曲面使用微格近似，不支持原生变形盒、动态结构、染色和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
+- 每份草稿导出 blueprint.snbt。支持普通长方体和本桥接模组导出的平面坡体，不支持任意变形、动态结构、染色和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
 
 ### 提交策略
 

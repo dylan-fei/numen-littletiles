@@ -27,6 +27,16 @@ final class Models {
             for(var entry:data.entrySet()) {
                 if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
                 int index=entry.getKey();
+                var first=entry.getValue().values().iterator().next().getFirst();
+                if(first.roof()!=null) {
+                    if(entry.getValue().size()!=1||entry.getValue().values().iterator().next().size()!=1)
+                        throw new IllegalArgumentException("Slope needs its own block");
+                    palette.addAll(entry.getValue().keySet());
+                    if(palette.size()>limits.materials) throw new IllegalArgumentException("Too many materials");
+                    var slope=Plan.cell(spec.ox()+index%spec.sx(),spec.oy()+index/spec.sx()/spec.sz(),
+                        spec.oz()+index/spec.sx()%spec.sz(),g,entry.getValue());
+                    cells.add(slope); count++; voxels+=slope.voxels(); continue;
+                }
                 short[] field=Plan.scratch(len);
                 var names=new String[entry.getValue().size()+1];
                 int expected=0, next=1;
@@ -36,6 +46,7 @@ final class Models {
                     short id=(short)next++;
                     names[id]=e.getKey();
                     for(var b:e.getValue()) {
+                        if(b.roof()!=null) throw new IllegalArgumentException("Slope needs its own block");
                         expected+=b.volume();
                         if(expected>len) throw new IllegalArgumentException("Overlap in input");
                         Volumes.paint(field,g,g,b,id);
@@ -61,10 +72,10 @@ final class Models {
                 String m=e.getKey();
                 switch(op) {
                     case "move" -> out.add(i,j,k,m,b);
-                    case "mirror_x" -> out.add(s.sx()-1-i,j,k,m,new Plan.Box(g-b.u(),b.y(),b.z(),g-b.x(),b.v(),b.w()));
-                    case "mirror_z" -> out.add(i,j,s.sz()-1-k,m,new Plan.Box(b.x(),b.y(),g-b.w(),b.u(),b.v(),g-b.z()));
-                    case "right" -> out.add(s.sz()-1-k,j,i,m,new Plan.Box(g-b.w(),b.y(),b.x(),g-b.z(),b.v(),b.u()));
-                    case "left" -> out.add(k,j,s.sx()-1-i,m,new Plan.Box(b.z(),b.y(),g-b.u(),b.w(),b.v(),g-b.x()));
+                    case "mirror_x" -> out.add(s.sx()-1-i,j,k,m,b.roof()!=null?b.roof().rotate(op).box(g):new Plan.Box(g-b.u(),b.y(),b.z(),g-b.x(),b.v(),b.w()));
+                    case "mirror_z" -> out.add(i,j,s.sz()-1-k,m,b.roof()!=null?b.roof().rotate(op).box(g):new Plan.Box(b.x(),b.y(),g-b.w(),b.u(),b.v(),g-b.z()));
+                    case "right" -> out.add(s.sz()-1-k,j,i,m,b.roof()!=null?b.roof().rotate(op).box(g):new Plan.Box(g-b.w(),b.y(),b.x(),g-b.z(),b.v(),b.u()));
+                    case "left" -> out.add(k,j,s.sx()-1-i,m,b.roof()!=null?b.roof().rotate(op).box(g):new Plan.Box(b.z(),b.y(),g-b.u(),b.w(),b.v(),g-b.x()));
                     default -> throw new IllegalArgumentException("Use move, right, left, mirror_x or mirror_z");
                 }
             }
@@ -78,7 +89,7 @@ final class Models {
         var scaled=new LinkedHashMap<String,List<Plan.Box>>(c.parts().size()*2);
         for(var e:c.parts().entrySet()) {
             var list=new ArrayList<Plan.Box>(e.getValue().size());
-            for(var b:e.getValue()) list.add(new Plan.Box(b.x()*scale,b.y()*scale,b.z()*scale,b.u()*scale,b.v()*scale,b.w()*scale));
+            for(var b:e.getValue()) list.add(b.roof()!=null?b.roof().scale(scale).box(g):new Plan.Box(b.x()*scale,b.y()*scale,b.z()*scale,b.u()*scale,b.v()*scale,b.w()*scale));
             scaled.put(e.getKey(),list);
         }
         return Plan.cell(c.x(),c.y(),c.z(),g,scaled);
@@ -109,6 +120,7 @@ final class Models {
             } else if(pair[0]==null) {
                 combined=(op.equals("append")||op.equals("union")||op.equals("overwrite"))?rescale(pair[1],g):null;
             } else {
+                if(pair[0].inclined()||pair[1].inclined()) throw new IllegalArgumentException("CSG overlap on a slope is unsupported");
                 var c=pair[0];
                 var matToId=new HashMap<String,Short>();
                 var names=new ArrayList<String>();

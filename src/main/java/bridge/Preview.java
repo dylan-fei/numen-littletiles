@@ -25,7 +25,7 @@ final class Preview {
                 if(index++%stride!=0) continue;
                 int vertex=(mask+boxIndex)&7;
                 points.add(new Marker(cell.x()+((vertex&1)==0?b.x():b.u())/g,
-                    cell.y()+((vertex&2)==0?b.y():b.v())/g,cell.z()+((vertex&4)==0?b.z():b.w())/g));
+                    cell.y()+((vertex&2)==0?b.y():b.roof()==null?b.v():((vertex&4)==0?((vertex&1)==0?b.roof().nw():b.roof().ne()):((vertex&1)==0?b.roof().sw():b.roof().se())))/g,cell.z()+((vertex&4)==0?b.z():b.w())/g));
             }
             boxIndex++;
         }
@@ -49,7 +49,7 @@ final class Preview {
         for (int i=0;i<W;i+=32) for(int j=0;j<H;j+=32) g.fillRect(i,j,1,1);
         g.dispose();
     }
-    private void face(double axp,double ayp,double ad,double bxp,double byp,double bd,double cxp,double cyp,double cd,int rgb) {
+    private void face(double axp,double ayp,double ad,double bxp,double byp,double bd,double cxp,double cyp,double cd,int rgb,boolean triangle) {
         double ux=bxp-axp,uy=byp-ayp,vx=cxp-axp,vy=cyp-ayp;
         double det=ux*vy-uy*vx;
         if(Math.abs(det)<1e-8) return;
@@ -68,7 +68,7 @@ final class Preview {
             double u=dx0*dux+dy*duy,v=dx0*dvx+dy*dvy;
             int row=y*W;
             for(int x=x0;x<x1;x++) {
-                if(u>= -1e-8 && u<=1.00000001 && v>= -1e-8 && v<=1.00000001) {
+                if(u>= -1e-8 && u<=1.00000001 && v>= -1e-8 && v<=1.00000001 && (!triangle||u+v<=1.00000001)) {
                     float z=(float)(ad+u*bda+v*cda);
                     int i=row+x;
                     if(z>depth[i]) { depth[i]=z; pixels[i]=rgb; }
@@ -83,7 +83,28 @@ final class Preview {
         for(int i=0;i<names.length;i++) if(id.contains(names[i])) return colors[i];
         return Color.HSBtoRGB((id.hashCode()&65535)/65536f,.48f,.87f)&0xffffff;
     }
+    private void triangle(double[] a,double[] b,double[] c,int rgb) {
+        face(a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2],rgb,true);
+    }
+    private void slope(Plan.Cell c,Roof r,int color) {
+        double[][] p=new double[8][3];
+        int[] heights={r.nw(),r.ne(),r.se(),r.sw()};
+        for(int i=0;i<8;i++) {
+            double x=c.x()+((i%4==1||i%4==2)?1:0)-mx;
+            double y=c.y()+(i<4?0:heights[i-4]/(double)c.grid())-my;
+            double z=c.z()+(i%4<2?0:1)-mz;
+            p[i]=new double[]{W*.5+scale*(ax*x+az*z),H*.5+scale*(bx*x+by*y+bz*z),cx*x+cy*y+cz*z};
+        }
+        for(int i=0;i<4;i++) {
+            int j=(i+1)%4, side=i%2==0?((color&0xfcfcfc)>>>2)*3:(color&0xfefefe)>>>1;
+            triangle(p[i],p[j],p[j+4],side);
+            triangle(p[i],p[j+4],p[i+4],side);
+        }
+        triangle(p[4],p[5],p[6],color);
+        triangle(p[4],p[6],p[7],color);
+    }
     private void draw(Plan.Cell cell,Plan.Box box,int col) {
+        if(box.roof()!=null) { slope(cell,box.roof(),col); return; }
         double invG=1.0/cell.grid();
         double x=cell.x()+(cx>=0?box.u():box.x())*invG-mx, X=cell.x()+(cx>=0?box.x():box.u())*invG-mx;
         double y=cell.y()+box.v()*invG-my, Y=cell.y()+box.y()*invG-my;
@@ -92,9 +113,9 @@ final class Preview {
         double aX=W*.5+scale*(ax*X+az*z), aY=H*.5+scale*(bx*X+by*y+bz*z), aD=cx*X+cy*y+cz*z;
         double bX=px,                     bY=H*.5+scale*(bx*x+by*Y+bz*z), bD=cx*x+cy*Y+cz*z;
         double cX=W*.5+scale*(ax*x+az*Z), cY=H*.5+scale*(bx*x+by*y+bz*Z), cD=cx*x+cy*y+cz*Z;
-        face(px,py,pd,aX,aY,aD,cX,cY,cD,col);
-        face(px,py,pd,aX,aY,aD,bX,bY,bD,((col&0xfcfcfc)>>>2)*3);
-        face(px,py,pd,bX,bY,bD,cX,cY,cD,(col&0xfefefe)>>>1);
+        face(px,py,pd,aX,aY,aD,cX,cY,cD,col,false);
+        face(px,py,pd,aX,aY,aD,bX,bY,bD,((col&0xfcfcfc)>>>2)*3,false);
+        face(px,py,pd,bX,bY,bD,cX,cY,cD,(col&0xfefefe)>>>1,false);
     }
     static void render(Plan.Spec spec,Plan model,Path file,int view) throws IOException {
         Preview p=new Preview(spec,view);

@@ -9,8 +9,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
-import java.util.UUID;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CompletableFuture;
 import net.neoforged.fml.loading.FMLPaths;
 import java.util.function.Consumer;
@@ -21,8 +22,11 @@ final class BuildingSkill {
     static final String EVENT = "littletiles_building_skill";
     private final NumenApi api;
     private final String body;
-    private record Program(UUID companion, String id) {}
-    private final LinkedHashSet<Program> sent = new LinkedHashSet<>();
+    // ServerCall exposes a companion, not a transport session ID. Use the companion's
+    // lifetime and its owner's current login, without retaining disconnected players.
+    private record Receipt(int login, long sequence, String fingerprint) {}
+    private final Map<Object,Receipt> receipts = new WeakHashMap<>();
+    private final AtomicLong counter = new AtomicLong();
 
     BuildingSkill(NumenApi api, Path root) {
         this.api = api;
@@ -50,6 +54,9 @@ final class BuildingSkill {
     CompletableFuture<Limits> deliver(ServerCall call) {
         var player=call.her();
         var server=player.serverLevel().getServer();
+        var owner=player.resolveOwnerPlayer();
+        int login=owner==null ? -1 : owner.getId();
+        long sequence=counter.incrementAndGet();
         var path=FMLPaths.CONFIGDIR.get().resolve("numen-littletiles.properties");
         var read=Workers.async(()->Studio.io(()->{
             var config=Limits.read(path);
@@ -57,20 +64,29 @@ final class BuildingSkill {
             return config;
         }));
         read.whenCompleteAsync((limits,error)->{
-            if(player.isRemoved() || Bridge.skill!=this) return;
+            if(player.isRemoved() || Bridge.skill!=this || player.resolveOwnerPlayer()!=owner) return;
             String status=error==null?limits.describe(Bridge.availableGrids()):problem(error);
-            deliver(call.companion(),call.callId(),text->
-                api.emit(player,EVENT,java.util.Map.of("skill",NAME),status+"\n"+text,false));
+            deliver(player,login,sequence,status,text->
+                api.emit(player,EVENT,Map.of("skill",NAME),text,false));
         },server);
         return read;
     }
 
-    // Numen 0.1.5 numbers SDK calls as programId#sequence.
-    synchronized void deliver(UUID companion, String callId, Consumer<String> send) {
-        var key = new Program(companion, callId.replaceFirst("#[0-9]+$", ""));
-        if (sent.contains(key)) return;
-        send.accept(body);
-        sent.add(key);
-        if (sent.size() > 256) sent.removeFirst();
+    synchronized void deliver(Object companion,int login,long sequence,String status,Consumer<String> send) {
+        Receipt previous=receipts.get(companion);
+        if(previous!=null && previous.sequence>=sequence) return;
+        // Worker availability fluctuates with load, even if every setting stays unchanged.
+        String fingerprint=status.replaceFirst(" 当前线程预算=[0-9]+", "");
+        if(previous==null || previous.login!=login)
+            send.accept(status.isEmpty()?body:status+"\n"+body);
+        else if(!previous.fingerprint.equals(fingerprint)) {
+            // Keep grid maps together even when the capacity list contains spaces.
+            String boundary=" (?=[^0-9 =,{}][^ =,{}]*=)";
+            var fields=new java.util.LinkedHashSet<>(java.util.List.of(fingerprint.split(boundary)));
+            fields.removeAll(java.util.List.of(previous.fingerprint.split(boundary)));
+            String delta=String.join(" ",fields);
+            send.accept(delta.isBlank()?status:delta);
+        }
+        receipts.put(companion,new Receipt(login,sequence,fingerprint));
     }
 }

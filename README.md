@@ -10,7 +10,7 @@ Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 or later in
 
 ## Start with a preview
 
-Use the same companion, world and dimension throughout the workflow. Query Numen ApiSearch with `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`. The first SDK call in a Lua program also sends the [building skill](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) and effective limits as a non-urgent event. Read settings directly before choosing a grid.
+Use the same companion, world and dimension throughout the workflow. Query Numen ApiSearch with `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`. The first SDK call for a companion and owner login sends the [building skill](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) and effective limits as a non-urgent event. Later calls send changed settings only. Reconnecting MCP without logging out does not reset this state. Read settings directly before choosing a grid.
 
 ```lua
 print(littletiles.formula.limits())
@@ -30,6 +30,33 @@ Review front.png, back.png, top.png and elevation.png in the returned folder rel
 ```lua
 print(littletiles.workspace.commit("REVIEWED_DRAFT_ID","keep"))
 ```
+
+## Native slopes and reusable designs
+
+The `littletiles.design` functions below work in the persistent workspace. They never place blocks. Use a separate reviewed `workspace.commit` call with a full draft ID. Keep one long-running job per program.
+
+```lua
+local d = littletiles.design
+local ramp = d.slope(0,80,0,16,"stone","east")
+print(ramp.id, ramp.folder)
+```
+
+| Call under design | Result |
+|---|---|
+| `slope(x,y,z,grid,material,direction)` | Single native LittleTransformableBox with the high edge east, west, north or south |
+| `corners(x,y,z,grid,material,nw,ne,se,sw)` | Full footprint with four coplanar top heights from zero through grid. NW + SE must equal NE + SW |
+| `profile(x,y,z,grid,material,{0,8,16,8,0},3)` | Four connected planar spans along +X repeated three blocks along +Z at grid 16 |
+| `bind("cap",id)` and `catalog()` | Set a name and list up to 100 references. Names start with a lowercase ASCII letter and may include digits, underscores and hyphens |
+| `array("cap",4,3,0,0)` | Four copies including the original, spaced three blocks along X |
+| `compose("base=foundation,top=cap")` | Combine disjoint components at saved coordinates. Values may be names or IDs |
+| `tree(id)` and `revise(id,"top","newcap")` | Read pinned children, or replace a direct child using its saved coordinates. Existing drafts stay unchanged |
+| `focus(id,x,y,z,w,h,d,"front")` | Crop in world coordinates, or use three zero dimensions for an overview. Read the relative PNG path from details |
+
+A component can itself be a composed design. Revision reuses saved geometry, then merges and renders the new parent. It does not re-evaluate the original formulas. Rebinding a name does not change earlier designs. Inspect and catalog queries return details, while normal staging and placement omit the silhouette and material table. Focus automatically chooses widths of 480, 720 or 960 pixels.
+
+Native slopes occupy a block on their own. Use empty targets. Shared-cell clipping and overlapping CSG on slopes are rejected. Resume supports matching native slopes. Counts round the volume of a sloped box to the nearest microcell. Formula wedge remains voxel-based. Existing ordinary drafts still load. Sloped drafts require this version for reading.
+
+Use [builder.lua examples](examples/builder.lua) for columns, windows, roofs, pavilions, domes, waves and periodic arrays. The bundled `littletiles.builder` functions return formula strings except for slope, which creates a draft. Use `select:littletiles.design` and `select:littletiles.builder` to discover these interfaces.
 
 ## Large projects
 
@@ -81,7 +108,7 @@ The origin is the minimum world corner. Dimensions are whole blocks. Local x, y 
 - Solids include sphere(radius), box(width,height,depth), cylinder(radius,height), cone(radius,height), ellipsoid(rx,ry,rz), torus(major,minor), arch(radius,thickness,depth), wedge(width,height,depth), polygon(sides,apothem,height) and spiral(radius,pitch,tubeRadius).
 - Nest shapes with move(dx,dy,dz,shape), turn(yaw,shape), mirror(axis,shape), repeat(dx,dy,dz,shape), extrude(height,profile) and shell(thickness,solid). Use numeric literals for dimensions. Shell supports spheres, boxes, cylinders and tori.
 - Draft operations include union (left wins), append (reject overlap), overwrite (right wins), subtract, intersect and replace (recolor the intersection only).
-- Each ordinary draft exports blueprint.snbt for untinted axis-aligned cuboids. Import at a specified minimum corner. Slopes and curves are voxel approximations. Native transformed boxes, animated structures and custom states are unsupported.
+- Each ordinary draft exports blueprint.snbt for untinted axis-aligned cuboids. Import at a specified minimum corner. The importer also accepts planar slope boxes encoded by this bridge. Arbitrary vertex deformation, animation and custom states are unsupported.
 
 ## Settings
 

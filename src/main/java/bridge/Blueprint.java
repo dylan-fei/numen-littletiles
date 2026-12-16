@@ -43,7 +43,9 @@ final class Blueprint {
                     int x=(c.x()-spec.ox())*g,y=(c.y()-spec.oy())*g,z=(c.z()-spec.oz())*g;
                     for(var b:c.parts().get(id)) {
                         sb.append(",[I;").append(x+b.x()).append(',').append(y+b.y()).append(',').append(z+b.z())
-                          .append(',').append(x+b.u()).append(',').append(y+b.v()).append(',').append(z+b.w()).append(']');
+                          .append(',').append(x+b.u()).append(',').append(y+b.v()).append(',').append(z+b.w());
+                        if(b.roof()!=null) sb.append(b.roof().suffix(g));
+                        sb.append(']');
                         if(sb.length()>=57344) {
                             out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                             sb.setLength(0);
@@ -67,7 +69,9 @@ final class Blueprint {
                 var list=tiles.getList(e.getKey(),11);
                 if(list.isEmpty()) { list.add(new IntArrayTag(new int[]{-1})); tiles.put(e.getKey(),list); }
                 for(var b:e.getValue()) {
-                    list.add(new IntArrayTag(new int[]{x+b.x(),y+b.y(),z+b.z(),x+b.u(),y+b.v(),z+b.w()}));
+                    int[] data=b.roof()==null?new int[6]:b.roof().nativeBox(g).getArray();
+                    data[0]=x+b.x(); data[1]=y+b.y(); data[2]=z+b.z(); data[3]=x+b.u(); data[4]=y+b.v(); data[5]=z+b.w();
+                    list.add(new IntArrayTag(data));
                     minX=Math.min(minX,x+b.x());minY=Math.min(minY,y+b.y());minZ=Math.min(minZ,z+b.z());
                     maxX=Math.max(maxX,x+b.u());maxY=Math.max(maxY,y+b.v());maxZ=Math.max(maxZ,z+b.w());
                 }
@@ -113,7 +117,7 @@ final class Blueprint {
             for(int i=0;i<list.size();i++) {
                 int[] a=list.getIntArray(i);
                 if(a.length==1&&a[0]==-1) continue;
-                if(a.length!=6||++count>limits.boxes) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
+                if((a.length!=6&&a.length!=8&&a.length!=9)||++count>limits.boxes) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
                 for(int j=0;j<3;j++) {
                     if(a[j]<0||a[j]>=a[j+3]||a[j+3]>limits.axis*g) throw new IllegalArgumentException("Invalid bounds");
                     max[j]=Math.max(max[j],a[j+3]);
@@ -126,6 +130,13 @@ final class Blueprint {
             for(int i=1;i<list.size();i++) {
                 int[] b=list.getIntArray(i);
                 if(b.length==1) continue;
+                if(b.length!=6) {
+                    if(b[0]%g!=0||b[1]%g!=0||b[2]%g!=0) throw new IllegalArgumentException("Misaligned slope");
+                    int[] local=b.clone();
+                    for(int t=0;t<6;t++) local[t]-=b[t%3];
+                    builder.add(b[0]/g,b[1]/g,b[2]/g,id,Roof.decode(local,g));
+                    continue;
+                }
                 for(int j=b[1]/g;j*g<b[4];j++) for(int k=b[2]/g;k*g<b[5];k++) for(int h=b[0]/g;h*g<b[3];h++)
                     builder.add(h,j,k,id,new Plan.Box(Math.max(0,b[0]-h*g),Math.max(0,b[1]-j*g),Math.max(0,b[2]-k*g),
                         Math.min(g,b[3]-h*g),Math.min(g,b[4]-j*g),Math.min(g,b[5]-k*g)));

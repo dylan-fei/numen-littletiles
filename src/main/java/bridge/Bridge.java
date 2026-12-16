@@ -20,6 +20,7 @@ public final class Bridge {
         NumenPlugins.register("littletiles", api -> {
             skill = new BuildingSkill(api, root);
             api.taskRunner(Construction.Order.class, Construction::new);
+            api.api("design","Native slopes, named components, arrays, design trees and close-ups.",Design.class);
             api.api("project","Automatically partition large designs. Review unified renders before committing.",Projects.class);
             api.api("workspace","Persistent, rendered LittleTiles drafts and explicit world commits.",Workspace.class);
             api.api("formula", "Build multi-material LittleTiles solids. See select:littletiles for the building skill.", Bridge.class);
@@ -37,7 +38,11 @@ public final class Bridge {
                          @Doc("Merged cuboids") long boxes, @Doc("Unavailable targets, -1 if not checked") int blocked,
                          @Doc("Number placed") long placed, @Doc("Immutable draft ID") String id,
                          @Doc("Folder with front.png, back.png, top.png and elevation.png") String folder,
-                         @Doc("Summary or progress") String details) {}
+                         @Doc("Summary or progress. Use workspace.inspect(id) for the material breakdown and silhouette.") String details) {}
+
+    static String summary(String mode,Studio.Draft draft) {
+        return mode.equals("inspect") ? "\n"+draft.summary() : "";
+    }
 
     @Fn("List grid resolutions enabled by LittleTiles and supported by the bridge.")
     public static Pending<List<Integer>> grids(ServerCall call) {

@@ -116,13 +116,18 @@ final class Construction implements Task {
             return;
         }
         CompletableFuture<Studio.Draft> ready;
+        if(order.edit instanceof Design.Bind || order.edit instanceof Design.Catalog ||
+            order.edit instanceof Design.Tree || order.edit instanceof Design.View) {
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,Design.information(studio,order.edit),List.of(),List.of())));
+            return;
+        }
         if(order.edit!=null) {
             phase="editing";
             ready=Workers.async(()->Studio.io(()->switch(order.edit) {
                 case Workspace.Edit e -> Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled,limits);
                 case Workspace.Transform t -> Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled,limits);
                 case Workspace.Import b -> Blueprint.read(studio.root.resolve("imports"),b.file(),b.x(),b.y(),b.z(),()->cancelled,limits);
-                default -> throw new IllegalArgumentException("Unknown operation");
+                default -> Design.edit(studio,order.edit,()->cancelled);
             })).thenCompose(design->studio.save(design.spec(),design.plan()));
         } else if(preview||order.mode.equals("stage")) {
             phase="sampling";
@@ -158,10 +163,11 @@ final class Construction implements Task {
                 if(!order.settings.isDone()) return TaskState.RUNNING;
                 limits=order.settings.getNow(null);
                 if(!order.mode.equals("list")) {
-                    int plans=order.edit instanceof Workspace.Edit?3:order.edit instanceof Workspace.Transform?2:1;
+                    int plans=order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
+                        order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
                     reservation=Resources.reserve(player.getUUID(),limits,order.project&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
-                        if(order.mode.equals("inspect")||preview)
+                        if(order.mode.equals("inspect")||preview||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
                             throw new IllegalStateException("Geometry budget busy. Retry after the current task.");
                         phase="waiting for memory";
                         return TaskState.RUNNING;
@@ -334,7 +340,7 @@ final class Construction implements Task {
         var s=draft.spec();
         var report=new Bridge.Report(model.cells().size(),model.voxels(),model.boxes(),blocked,placed,draft.id(),
             studio.relative(draft.dir()),"origin="+s.ox()+","+s.oy()+","+s.oz()+" size="+s.sx()+"x"+s.sy()+"x"+s.sz()+
-            " grid="+s.grid()+" mode="+(options.single()?"single":"batched")+"\n"+draft.summary());
+            " grid="+s.grid()+" mode="+(options.single()?"single":"batched")+Bridge.summary(order.mode,draft));
         result=TaskResult.ok("LittleTiles "+order.mode+" "+draft.id()+" changed="+placed,report);
         return finish(p,TaskState.SUCCESS);
     }

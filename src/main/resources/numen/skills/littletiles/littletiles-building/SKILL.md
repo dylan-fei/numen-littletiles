@@ -35,6 +35,12 @@ x、y、z 是相对整个包围盒中心的微格中心坐标，Y 向上。r 为
 
 使用 box(宽,高,深)、sphere(半径)、cylinder(半径,高)、torus(大半径,管半径)、arch(半径,厚,深)、wedge(宽,高,深)。move(偏移X,偏移Y,偏移Z,形状)、turn(弧度,形状)、repeat(周期X,周期Y,周期Z,形状) 支持嵌套；尺寸与偏移用数字字面量。示例 `quartz_block=box(3,2,1) && !cylinder(0.6,3)`。规则数量按条件条数计算，同一材质可重复出现；长方体数量按各格同材质合并后的几何块计算。理论体积包含空气，实际还受内存和模型复杂度影响。
 
+## 省量建模
+
+按需查询 select:littletiles.design 和 select:littletiles.builder。先用 builder.pavilion、column、window、roof、dome、wave 或 array 生成规则再 stage。原生坡面用 design.slope(X,Y,Z,16,'stone','east')，方向指高边。design.corners 用西北、东北、东南、西南四个共面高度，design.profile 按 X 方向的高度列表分段生成。每个坡面独占一个空格，不做同格裁剪。wedge 为微格近似。
+
+design.bind('cap',id) 持久化名称；array('cap',4,3,0,0) 复制组件；compose('base=floor,top=cap') 按保存坐标组装；tree(id) 查看固定编号；revise(id,'top','newcap') 用新组件替换指定节点，原稿保留。以上均在 design 下。先查看 design.focus(id,0,0,0,0,0,0,'front').details 的缩略图路径，有疑问再指定世界最小角和尺寸查看局部。只打印必要字段，完整轮廓和材质用 workspace.inspect 获取。所有新设计重新检查后才能提交。
+
 ## 大型项目
 
 需要分区时使用 `littletiles.project.stage(X,Y,Z,W,H,D,grid,rules)`，参数与 workspace.stage 一致。公式始终使用整个项目的中心，不用手动平移。可用 project.assemble('草稿编号一,草稿编号二') 按已有世界坐标组装包围盒互不相交的草稿。使用 project.list() 找回编号，project.inspect(id) 查看整体范围和图片文件夹。项目的四张 PNG 需在提交前核对。项目编号与草稿编号分开使用。

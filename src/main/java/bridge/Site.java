@@ -54,6 +54,12 @@ final class Site {
                 if(!state.equals(block.defaultBlockState())) return null;
                 String id=BLOCK_IDS.computeIfAbsent(block,b->BuiltInRegistries.BLOCK.getKey(b).toString());
                 for(var box:tile) {
+                    if(box instanceof team.creative.littletiles.common.math.box.LittleTransformableBox slope) {
+                        if(!tiles.isEmpty()) return null;
+                        try { tiles.add(new Volumes.Occupied(Roof.decode(slope.getArray(),g),id,tile.color)); }
+                        catch(IllegalArgumentException invalid) { return null; }
+                        continue;
+                    }
                     if(box.getClass()!=LittleBox.class || tiles.size()>=limits.existing ||
                         box.minX<0||box.minY<0||box.minZ<0||box.maxX>g||box.maxY>g||box.maxZ>g) return null;
                     tiles.add(new Volumes.Occupied(new Plan.Box(box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ),id,tile.color));
@@ -86,6 +92,7 @@ final class Site {
         return actions;
     }
     private static LittleBox box(Plan.Box b) {
+        if(b.roof()!=null) return b.roof().nativeBox(b.u());
         return new LittleBox(b.x(),b.y(),b.z(),b.u(),b.v(),b.w());
     }
     static void apply(NumenPlayer player,Change change,boolean undo) throws Exception {

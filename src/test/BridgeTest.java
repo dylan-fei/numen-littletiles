@@ -82,12 +82,13 @@ public class BridgeTest {
         String guide = ApiSearch.search("select:littletiles",5,null);
         List<String> messages = new ArrayList<>();
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
-        skill.deliver(a,"ext-1#1",messages::add);
-        skill.deliver(a,"ext-1#2",messages::add);
+        skill.deliver(a,1,1,"",messages::add);
+        skill.deliver(a,1,2,"",messages::add);
         assert messages.size()==1;
-        skill.deliver(b,"ext-1#1",messages::add);
-        skill.deliver(a,"ext-2#1",messages::add);
-        assert messages.size()==3 && messages.stream().allMatch(guide::contains);
+        skill.deliver(b,1,3,"",messages::add);
+        skill.deliver(a,1,4,"",messages::add);
+        assert messages.size()==2 && messages.stream().allMatch(guide::contains);
+        DeliveryTest.run();
         String body = messages.getFirst();
         assert body.startsWith("# LittleTiles") && body.contains("f.preview") && body.contains("workspace.commit");
         var parts = java.util.regex.Pattern.compile("\"([^\"]+)\"").matcher(body);
@@ -100,12 +101,15 @@ public class BridgeTest {
         assert com.dwinovo.numen.api.library.Shipped.bundles().stream()
             .anyMatch(v -> v.source().equals("littletiles") && java.nio.file.Files.isRegularFile(
                 v.root().resolve("skills/littletiles/littletiles-building/SKILL.md")));
-        System.out.println("Skill delivered once per program and companion. Pavilion boxes: "+pavilion.boxes());
+        System.out.println("Skill delivered once per session and companion. Pavilion boxes: "+pavilion.boxes());
         assert ApiSearch.search("select:littletiles.formula.build",5,null).contains("littletiles.formula.build");
         assert sample(32,"gold_block=abs(y)<0.035 && abs(sqrt(x^2+z^2)-0.33)<0.1;warped_planks=(sqrt(x^2+z^2)-0.33)^2+y^2<0.1^2").boxes()>0;
         functions.forEach(f->System.out.println(ApiDocs.usage(f)));
         StudioTest.run();
         RepairTest.run();
+        SlopeTest.run();
+        TemplateTest.run();
+        FocusTest.run();
         SchedulingTest.run();
         ProjectTest.run();
     }
