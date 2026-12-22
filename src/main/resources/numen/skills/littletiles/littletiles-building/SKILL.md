@@ -23,6 +23,10 @@ print(d.id,d.folder,d.blocks,d.blocked)
 
 大型模型优先用同参数 workspace.stage，统一原点和规则，超预算自动返回 p- 开头的流式编号，原样传给 workspace.inspect、workspace.commit、scene.camera、scene.patch、scene.export_obj 和 design.focus。blocked=-1 表示未检查现场。单格过密或规则太多需简化。project.stage 返回裸项目编号，用 project.commit。workspace.control 支持 status、pause、resume、cancel。
 
+## 原生路径工具
+
+用 ApiSearch 查询 select:littletiles.design.curve,littletiles.design.curve_wall,littletiles.design.catenary。均先创建草稿。前三个参数为世界整格锚点，随后给 grid、材质和相对锚点的 XYZ 微格整数平铺列表。曲线再给 linear、cubic 或 hermite 和厚度。曲线墙在插值前加挤出轴 x/y/z，沿该轴的最小到最大偏移都算入墙高。悬链线只给两个端点，再给下垂微格数 0–128、between 或 beyond、厚度 1–grid。例如 design.catenary(0,80,0,16,'iron_block',{0,48,0,128,48,0},32,'between',2)。检查实际边界，弯曲和加厚可能越过控制点。超出单稿预算时分段。
+
 ## 快速建模
 
 - builder 提供 pavilion、column、roof、window、dome、wave、chinese_roof、dougong、roman_column、gothic_arch、stairs、railing、table、truss、bridge 和周期 array。返回规则字符串交给 stage。几何函数支持 box、sphere、torus、cylinder、shell、move、turn、mirror、bezier、bspline、sweep、loft、rings、hyperboloid、radial、path、gradient、surface、scatter。

@@ -65,6 +65,28 @@ The bridge builds and runs without Blender or Python. To edit a model externally
 
 Use `stone#bc7545@8` for an opaque RGB tint sampled at grid 8. Curve tubes accept bezier(radius, four XYZ triples), bspline(radius, four or more XYZ triples) and sweep(radius, two or more XYZ triples). Use loft(y,rx,rz,...) with increasing heights, hyperboloid(waist,rim,height) or rings(count,r0,r1,y0,y1,tube). Arrays include radial(count,r,solid), path(count,XYZ triples...,solid), gradient(count,dx,dy,dz,s0,s1,solid), surface(count,r,solid) and scatter(count,seed,w,h,d,solid). Count is 1–128. The array input must be a distance solid.
 
+## Native curves, walls and hanging cables
+
+The [three examples](examples/native-curves.lua) use `littletiles.design` to stage a single draft with four previews. These calls run the LittleTiles shape algorithms on a worker. They do not place blocks. Use `workspace.inspect(id)` to check the computed bounds, then review the images before a separate `workspace.commit` call.
+
+```lua
+local d = littletiles.design
+local draft = d.catenary(0,80,0,16,'iron_block',{0,48,0,128,48,0},32,'between',2)
+print(draft.id, draft.folder)
+```
+
+The first three integers specify a **world block anchor**. Points are a flat sequence of signed integer XYZ offsets in **microcells**. At grid 16, an offset of 128 is eight blocks. The cable above has equal-height anchors three blocks above the origin and a drop of two blocks. Thickness is 1 through grid in microcells. Native centering, interpolation and sag may extend the draft outside the control point bounds.
+
+| Function under design | Meaning |
+|---|---|
+| `curve(x,y,z,grid,material,points,interpolation,thickness)` | At least two points. Choose linear, cubic or hermite interpolation through microcell centers. |
+| `curve_wall(x,y,z,grid,material,points,axis,interpolation,thickness)` | Use x, y or z as the extrusion axis. Its smallest and largest offsets are inclusive. With y, the other coordinates trace the XZ path. Thickness expands the wall on all axes. |
+| `catenary(x,y,z,grid,material,points,drop,mode,thickness)` | Exactly two endpoints. Drop is 0–128 microcells below the lower endpoint. Modes between and beyond select the native solver behavior. |
+
+Use distinct adjacent points in the drawing plane. Native output is stored as static microboxes. A failed native catenary solve can give a straight line. Vertical cables use a column covering both endpoints. These tools follow single-draft limits, so split oversized paths or reduce the grid. For curves defined by an equation or a radius, the existing formula functions remain available.
+
+Dedicated servers lack a client-only selection method. The wall adapter there samples the native curve in the drawing plane and extrudes it to the same bounds. Offline tests compare both paths against the original LittleTiles generator. The standalone test fixture supplies only the bootstrap logger and is excluded from the mod JAR.
+
 ## Native slopes and reusable designs
 
 The `littletiles.design` functions below work in the persistent workspace. They never place blocks. Use a separate reviewed `workspace.commit` call with a full draft ID. Keep one long-running job per program.

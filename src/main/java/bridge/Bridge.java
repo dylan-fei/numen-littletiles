@@ -22,7 +22,7 @@ public final class Bridge {
             skill = new BuildingSkill(api, root);
             api.taskRunner(Construction.Order.class, Construction::new);
             api.api("scene","Drafts and previews are read-only for the world. Only update, undo and redo write blocks.",Scene.class);
-            api.api("design","Native slopes, named components, arrays, design trees and close-ups.",Design.class);
+            api.api("design","Native curves, curve walls, catenaries, slopes, components, arrays and close-ups.",Design.class);
             api.api("project","Automatically partition large designs. Review unified renders before committing.",Projects.class);
             api.api("workspace","Persistent, rendered LittleTiles drafts and explicit world commits.",Workspace.class);
             api.api("formula", "Build multi-material LittleTiles solids. See select:littletiles for the building skill.", Bridge.class);

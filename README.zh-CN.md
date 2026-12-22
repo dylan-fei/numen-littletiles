@@ -64,6 +64,28 @@ workspace.stage 超出单稿预算后自动按块处理，返回一个带 p- 的
 
 stone#bc7545@8 指不透明 RGB 染色，按精度 8 采样。bezier、bspline、sweep 首参均为管半径，后面依次给控制点 XYZ。loft 按升序的高度和两个半径放样，hyperboloid 指定腰半径、端半径和高度。radial、path、gradient、surface、scatter 分别生成径向阵列、折线路径阵列、渐变缩放、球面分布和固定种子散布，数量 1–128。最后一个参数使用距离实体。
 
+## 原生曲线、曲线墙与悬链线
+
+[三个 Lua 示例](examples/native-curves.lua) 均通过 `littletiles.design` 创建草稿。几何计算在后台调用 LittleTiles 原生工具，自动保存四视图。先用 `workspace.inspect(id)` 核对实际边界和预览，再单独提交。
+
+```lua
+local d = littletiles.design
+local draft = d.catenary(0,80,0,16,'iron_block',{0,48,0,128,48,0},32,'between',2)
+print(draft.id, draft.folder)
+```
+
+前三个整数是**世界整格锚点**，points 是相对锚点的**微格整数偏移**，按 XYZ 三元组平铺，允许负值。精度 16 时，偏移 128 表示 8 格。上例两端位于锚点上方 3 格，水平跨度 8 格，下垂 2 格。厚度为 1 到 grid 个微格。插值、下垂和加厚都可能让草稿超出控制点范围。
+
+| design 下的函数 | 用法 |
+|---|---|
+| `curve(x,y,z,grid,material,points,interpolation,thickness)` | 至少两个控制点。linear 线性、cubic 三次、hermite 埃尔米特插值。 |
+| `curve_wall(x,y,z,grid,material,points,axis,interpolation,thickness)` | 沿 x、y 或 z 轴挤出，其余两轴确定路径。选 y 时曲线在 XZ 平面，最小和最大 Y 偏移均计入墙高。加厚也会扩大轴向范围。 |
+| `catenary(x,y,z,grid,material,points,drop,mode,thickness)` | 正好两个端点。drop 是从较低端点向下的微格数，范围 0–128。between 和 beyond 对应原生求解模式。 |
+
+相邻控制点在绘制平面上不能重合。生成结果按静态微方块保存。原生悬链线求解失败时可能回退为直线，垂直两端点会生成包含首尾的竖线。原生路径使用单稿限制，超限时分段或降低精度。原有贝塞尔、B 样条等数学公式仍可使用。
+
+独立服务端缺少客户端选区方法，兼容路径会先用原生曲线工具计算二维路径，再按同一选区范围挤出。离线测试已和原生曲线墙做逐微格对照。测试专用引导类只提供日志字段，不进入发布 JAR。
+
 ## 原生斜面与组件库
 
 以下接口位于 `littletiles.design`。它们只处理工作区，检查新草稿后再用完整编号执行 workspace.commit。每段程序只启动一项长任务。
