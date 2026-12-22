@@ -106,7 +106,7 @@ public final class Design {
                 return result.toString();
             }
         }
-        if(request instanceof View v) return Focus.render(s,resolve(s,v.id),v.x,v.y,v.z,v.width,v.height,v.depth,v.view);
+        if(request instanceof View v) return Focus.render(s,v.id.startsWith("p-")?v.id:resolve(s,v.id),v.x,v.y,v.z,v.width,v.height,v.depth,v.view);
         return s.load(resolve(s,((Tree)request).id)).spec().rules();
     }
 

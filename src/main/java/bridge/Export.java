@@ -27,16 +27,29 @@ final class Export {
     private String active;
 
     static String obj(Studio s,String id) throws Exception {
-        var draft=s.load(id);
-        if(draft.plan().cells().isEmpty()) throw new IllegalArgumentException("Cannot export empty geometry");
-        Path dir=draft.dir(),file=dir.resolve("model.obj"),materials=dir.resolve("model.mtl");
+        var project=new ProjectFiles(s);
+        var index=id.startsWith("p-")?project.open(id.substring(2)):null;
+        var draft=index==null?s.load(id):null;
+        if(index==null?draft.plan().cells().isEmpty():index.blocks()==0)
+            throw new IllegalArgumentException("Cannot export empty geometry");
+        Path dir=index==null?draft.dir():index.dir(),file=dir.resolve("model.obj"),materials=dir.resolve("model.mtl");
         Path temp=Files.createTempFile(dir,"obj-",".tmp");
         try {
             Path colors=Files.createTempFile(dir,"mtl-",".tmp");
             try {
                 try(var mesh=Files.newBufferedWriter(temp);var mtl=Files.newBufferedWriter(colors)) {
-                    Export export=new Export(draft.spec(),mesh);
-                    export.write(draft.plan());
+                    Export export=new Export(index==null?draft.spec():index.bounds(),mesh);
+                    mesh.write("# Y up, one unit per block, relative to the minimum corner\nmtllib model.mtl\no LittleTiles\ns off\n");
+                    if(index==null) {
+                        export.mark(draft.plan());
+                        export.write(draft.plan());
+                    } else {
+                        var bounds=index.bounds();
+                        // Index occupancy once in the common frame so partition seams have no internal faces.
+                        if((long)bounds.sx()*bounds.sy() <= (1L<<26)/bounds.sz())
+                            for(String part:index.ids()) export.mark(project.parts.load(part).plan());
+                        for(String part:index.ids()) export.write(project.parts.load(part).plan());
+                    }
                     export.materials(mtl);
                 }
                 Files.move(colors,materials,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
@@ -57,11 +70,13 @@ final class Export {
         }
     }
 
-    private void write(Plan model) throws IOException {
-        out.write("# Y up, one unit per block, relative to the draft minimum corner\nmtllib model.mtl\no LittleTiles\ns off\n");
+    private void mark(Plan model) {
         for(var cell:model.cells())
             if(!cell.inclined() && cell.voxels()==cell.grid()*cell.grid()*cell.grid())
                 solid.set(Plan.index(spec,cell));
+    }
+
+    private void write(Plan model) throws IOException {
         for(var cell:model.cells()) {
             int x=cell.x()-spec.ox(),y=cell.y()-spec.oy(),z=cell.z()-spec.oz();
             for(var entry:cell.parts().entrySet()) {

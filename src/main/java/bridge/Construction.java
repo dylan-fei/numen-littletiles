@@ -144,7 +144,7 @@ final class Construction implements Task {
             return;
         }
         if(order.edit instanceof Scene.Output a) {
-            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,Export.obj(studio,Design.resolve(studio,a.id())),List.of(),List.of())));
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,Export.obj(studio,a.id().startsWith("p-")?a.id():Design.resolve(studio,a.id())),List.of(),List.of())));
             return;
         }
         if(order.edit instanceof Scene.Find a) {

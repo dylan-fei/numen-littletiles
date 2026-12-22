@@ -22,6 +22,13 @@ final class RegionTest {
         var original=projects.new Builder().stage(spec).get();
         var p=projects.new Builder().patch(new Scene.Patch("p-"+original.id(),-1,3,1,2,2,2,patch.rules())).get();
         assert p.voxels()==edited.plan().voxels() && p.boxes()==edited.plan().boxes();
+        var close=Focus.render(small,"p-"+p.id(),-1,3,1,2,2,2,"front");
+        var whole=Focus.render(s,edited.id(),-1,3,1,2,2,2,"front");
+        assert Files.mismatch(small.base.resolve(close),s.base.resolve(whole))==-1;
+        var obj=Export.obj(small,"p-"+p.id());
+        var single=Export.obj(s,edited.id());
+        assert Files.readAllLines(small.base.resolve(obj)).stream().filter(line->line.startsWith("f ")).count()==
+            Files.readAllLines(s.base.resolve(single)).stream().filter(line->line.startsWith("f ")).count();
         assert original.ids().stream().anyMatch(p.ids()::contains);
         for(String view:Preview.ListHolder.VIEWS)
             assert Files.mismatch(p.dir().resolve(view+".png"),edited.dir().resolve(view+".png"))==-1;
