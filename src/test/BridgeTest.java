@@ -111,6 +111,7 @@ public class BridgeTest {
         TemplateTest.run();
         FocusTest.run();
         SchedulingTest.run();
+        CurvesTest.run();
         ProjectTest.run();
     }
 }

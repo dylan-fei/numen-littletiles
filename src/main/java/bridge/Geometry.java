@@ -29,10 +29,11 @@ final class Geometry {
     static boolean known(String name) {
         return switch(name) {
             case "sphere","box","cylinder","torus","cone","ellipsoid","arch","move","turn","repeat","mirror","shell","wedge","spiral","extrude","polygon" -> true;
-            default -> false;
+            default -> Curves.known(name);
         };
     }
     static Node make(String name,List<Node> args) {
+        if (Curves.known(name)) return Curves.make(name,args);
         int n=switch(name) {
             case "sphere" -> 1;
             case "torus","cylinder","cone","turn","shell","mirror","extrude" -> 2;
