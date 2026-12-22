@@ -34,13 +34,27 @@ final class TemplateTest {
             stage(x,y,z,6,6,6,grid,b.dome(3,0.25))
             stage(x,y,z,12,3,8,grid,b.wave(1,6,0.25))
             stage(x,y,z,1,3,1,grid,b.column(0.3,3,"minecraft:stone@8"))
+            stage(x,y,z,9,3,7,grid,b.chinese_roof(9,3,7,0.75))
+            stage(x,y,z,3,2,3,grid,b.dougong(3,2))
+            stage(x,y,z,3,6,3,grid,b.roman_column(0.75,6,12))
+            stage(x,y,z,4,6,1,grid,b.gothic_arch(4,6,1,0.375))
+            stage(x,y,z,5,3,2,grid,b.stairs(5,3,2,10))
+            stage(x,y,z,7,1,1,grid,b.railing(7,1,6,0.125))
+            stage(x,y,z,3,1,2,grid,b.table(3,1,2,0.125))
+            stage(x,y,z,8,2,1,grid,b.truss(8,2,3,0.1875))
+            stage(x,y,z,9,3,3,grid,b.bridge(9,3,3,0.25))
+            assert(not pcall(b.stairs,5,3,2,1.5))
+            assert(not pcall(b.gothic_arch,4,2,1,0.375))
+            assert(not pcall(b.roman_column,0.75,6,2))
+            assert(not pcall(b.chinese_roof,9,3,7,2))
+            assert(not pcall(b.truss,8,2,3,0))
             assert(b.slope(x,y,z,grid,"stone","east").id=="slope")
             assert(not pcall(b.dome,1,2))
             assert(not pcall(b.column,1,3,"bad;stone=1"))
             assert(not pcall(b.array,"stone=1",3,nil,0))
             """,List.of(),outcome->{}).await();
         assert result.finished():result;
-        assert staged.size()==7;
+        assert staged.size()==16;
         assert slopes.size()==1 && slopes.getFirst().size()==6 && slopes.getFirst().get(5).equals("east");
         for(var args:staged) {
             int[] p=args.stream().limit(7).mapToInt(v->((Number)v).intValue()).toArray();
