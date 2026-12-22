@@ -8,6 +8,11 @@ public final class Scene {
     public static Job<Bridge.Report> project(ServerCall call,Workspace.Id a) {
         return Job.of(new Construction.Order(call,"texture",null,a.id()));
     }
+    public record Output(String id) {}
+    @Fn(value="Export Y-up geometry and an MTL palette to the draft folder. Read the relative path from details.",name="export_obj")
+    public static Job<Bridge.Report> exportObj(ServerCall call,Output a) {
+        return Job.of(new Construction.Order(call,a));
+    }
     public record Mesh(String file,int x,int y,int z,int span,int grid,String material) {}
     @Fn(value="Import a surface draft from an OBJ, STL, self-contained glTF or GLB in imports/. Span is the longest dimension in blocks.",name="import_mesh")
     public static Job<Bridge.Report> importMesh(ServerCall call,Mesh a) {
