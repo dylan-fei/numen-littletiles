@@ -4,6 +4,11 @@ import com.dwinovo.numen.api.sdk.*;
 
 /** Small tool calls reference saved geometry by ID, never raw game commands. */
 public final class Scene {
+    public record Mesh(String file,int x,int y,int z,int span,int grid,String material) {}
+    @Fn(value="Import a surface draft from an OBJ, STL, self-contained glTF or GLB in imports/. Span is the longest dimension in blocks.",name="import_mesh")
+    public static Job<Bridge.Report> importMesh(ServerCall call,Mesh a) {
+        return Job.of(new Construction.Order(call,a));
+    }
     public record Find(String id,String query,int limit) {}
     public record Revise(String id,String path,String replacement) {}
     @Fn("Find nested components by path substring or ID prefix, limit 1..100. Read details.")

@@ -113,6 +113,7 @@ public class BridgeTest {
         SchedulingTest.run();
         CurvesTest.run();
         DeepEditTest.run();
+        MeshTest.run();
         ProjectTest.run();
     }
 }

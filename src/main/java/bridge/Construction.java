@@ -134,6 +134,7 @@ final class Construction implements Task {
             ready=Workers.async(()->Studio.io(()->switch(order.edit) {
                 case Workspace.Edit e -> Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled,limits);
                 case Workspace.Transform t -> Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled,limits);
+                case Scene.Mesh m -> MeshIO.read(studio,m.file(),m.x(),m.y(),m.z(),m.span(),m.grid(),m.material(),()->cancelled);
                 case Workspace.Import b -> Blueprint.read(studio.root.resolve("imports"),b.file(),b.x(),b.y(),b.z(),()->cancelled,limits);
                 default -> Design.edit(studio,order.edit,()->cancelled);
             })).thenCompose(design->studio.save(design.spec(),design.plan()));
