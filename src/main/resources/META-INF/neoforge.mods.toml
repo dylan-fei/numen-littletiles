@@ -4,7 +4,7 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="numen_littletiles"
-version="0.9.3-beta"
+version="0.9.4-beta"
 displayName="Numen × LittleTiles"
 description="Build and review parametric LittleTiles scenes with Numen Lua."
 

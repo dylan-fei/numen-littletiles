@@ -43,18 +43,18 @@ print(w.commit(id, "keep"))
 | `revise(id,path,replacement)` | 使用点分路径替换嵌套组件，保留其他分支 |
 | `patch(id,x,y,z,w,h,d,rules)` | 局部重采样，选区用世界坐标，公式仍以整体为中心，未命中会清空选区对应位置。生成新草稿。 |
 | `diff(before,after)` | 只读对比两份草稿或两个流式模型 |
-| `update(before,after)` | 仅写入变化的位置，可能移除方块。原几何、颜色和网格必须匹配。 |
+| `update(before,after)` | 仅写入变化的位置，可能移除方块。现场几何、材质和颜色须在无损换算网格后匹配。替换几何必须能在现场网格精确表示。 |
 | `history()`、`undo(id)`、`redo(id)` | 查询施工进度及历史。撤销和重做使用对应记录的目标编号。 |
 | `import_mesh(file,x,y,z,span,grid,material)` | 从 imports/ 读取静态 OBJ、STL、自包含 glTF 或 GLB。span 指最长边整格数。按单一材质生成表面微格。 |
 | `export_obj(id)` | 导出局部坐标 model.obj 与近似调色板 model.mtl，details 返回路径 |
 
-workspace.stage 超出单稿预算后自动按块处理，返回一个带 p- 的编号。用该编号检查、聚焦、投影、渲染、局部替换、对比、更新、导出 OBJ 或提交。workspace.list 可以找回编号。组件树、质量检查和普通草稿布尔运算需要无前缀草稿。普通补丁只重绘受影响区域及遮挡物，分区补丁复用未修改几何并重新生成整体预览。两份分区模型的差异部分需能放入修订内存预算。
+workspace.stage 超出单稿预算后自动按块处理，返回一个带 p- 的编号。用该编号检查、聚焦、投影、渲染、局部替换、对比、更新、导出 OBJ 或提交。workspace.list 可以找回编号。组件树、质量检查和普通草稿布尔运算需要无前缀草稿。普通补丁只重绘受影响区域及遮挡物，分区补丁复用未修改几何并重新生成整体预览。差异查询按坐标顺序读取分区，只统计实际变化。更新和撤销的内存预算用于实际变化的格子和读取缓冲。
 
 ### Blender 交换
 
 [导入示例](examples/mesh.lua) · [曲线示例](examples/curves.lua)
 
-将 OBJ 和 MTL 放在一起，用建模软件打开。将编辑后的 OBJ 导出到工作区 imports 目录，再调用 import_mesh。OBJ、glTF 使用 Y 向上，STL 使用 Z 向上。暂不导入外部缓冲、动画、绑定或贴图。
+将 OBJ 和 MTL 放在一起，用建模软件打开。将编辑后的 OBJ 导出到工作区 imports 目录，再调用 import_mesh。OBJ、glTF 使用 Y 向上，STL 使用 Z 向上。导入时会归一化 glTF 旋转，并按缩放后跨度的单精度浮点间距对近整数坐标进行吸附，容差最多为 0.001 微格。暂不导入外部缓冲、动画、绑定或贴图。
 
 
 ### 曲线与材质

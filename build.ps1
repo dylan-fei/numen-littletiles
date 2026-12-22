@@ -73,7 +73,7 @@ try {
     if ($LASTEXITCODE) { throw 'Test compile failed' }
     java -ea "@$out/test.args" bridge.BridgeTest
     if ($LASTEXITCODE) { throw 'Tests failed' }
-    $artifact = "numen-littletiles-0.9.3-beta.jar"
+    $artifact = "numen-littletiles-0.9.4-beta.jar"
     jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources .
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     if ($Install) {
@@ -95,7 +95,7 @@ try {
                 [IO.File]::AppendAllText($config, "`n`n" + ($additions -join "`n`n") + "`n", $utf)
             }
         }
-        $older = @(Get-ChildItem -LiteralPath $mods -File | Where-Object { $_.Name -match '^numen-littletiles-0\.[12345678]\.0\.jar$' })
+        $older = @(Get-ChildItem -LiteralPath $mods -File | Where-Object { $_.Name -match '^numen-littletiles-0\.(?:[1-8]\.0|9\.3-beta)\.jar$' })
         if ($older.Count -gt 1) { throw 'Multiple older versions installed' }
         $target = Join-Path $mods $artifact
         if ($older.Count -eq 1) {

@@ -44,18 +44,18 @@ Use ApiSearch with `select:littletiles.scene`. Work on saved IDs. Inspect a chan
 | `revise(id,path,replacement)` | Rebuild ancestors of the selected component with a new draft or alias |
 | `patch(id,x,y,z,w,h,d,rules)` | Resample a world-space region in the original model frame. Unmatched cells in that region are cleared. Saves a new version. |
 | `diff(before,after)` | Compare two drafts or two streamed handles. No block changes. |
-| `update(before,after)` | Write changed cells only. Can remove blocks. Existing geometry, tint and grid must match the source. |
+| `update(before,after)` | Write changed cells only. Can remove blocks. Existing geometry, material and tint must match the source after exact grid normalization. Replacements must fit the live grid without rounding. |
 | `history()`, `undo(id)`, `redo(id)` | Read progress or traverse persisted keep and update operations using the target ID reported by history |
 | `import_mesh(file,x,y,z,span,grid,material)` | Import a static OBJ, STL, self-contained glTF or GLB from imports/. Longest side in blocks. Conservative surface voxels, one material. |
 | `export_obj(id)` | Write draft-local model.obj and model.mtl with an approximate palette. Read the path in details. |
 
-Large formula drafts automatically retry with bounded partitions and return one `p-` handle. Use it unchanged for workspace inspection and placement, close-ups, camera views, overlays, region patches, diff, update and OBJ export. Find streamed IDs with workspace.list(). Component trees, audit and ordinary draft booleans use unprefixed drafts. Edits reuse unchanged parts. A streamed difference requires changed partitions to fit the revision budget. Ordinary patches redraw their affected screen rectangle with occluders. Streamed edits regenerate the unified views.
+Large formula drafts automatically retry with bounded partitions and return one `p-` handle. Use it unchanged for workspace inspection and placement, close-ups, camera views, overlays, region patches, diff, update and OBJ export. Find streamed IDs with workspace.list(). Component trees, audit and ordinary draft booleans use unprefixed drafts. Edits reuse unchanged parts. The diff scans changed partitions in coordinate order and counts differences without retaining the models. Updates and undo retain the changed cells and read buffers within the revision budget. Ordinary patches redraw their affected screen rectangle with occluders. Streamed edits regenerate the unified views.
 
 ### Blender exchange
 
 [Mesh import example](examples/mesh.lua) · [Curve examples](examples/curves.lua)
 
-Import OBJ and MTL together in a mesh editor. Export a Y-up OBJ to the workspace imports folder before calling import_mesh. STL is interpreted as Z-up. Embedded textures, rigging, animation and external glTF buffers are not imported.
+Import OBJ and MTL together in a mesh editor. Export a Y-up OBJ to the workspace imports folder before calling import_mesh. STL is interpreted as Z-up. The importer normalizes glTF rotations and snaps near-integer microcell coordinates within three float32 spacings of the scaled extent, capped at 0.001 microcell. Embedded textures, rigging, animation and external glTF buffers are not imported.
 
 
 ### Curves and materials
