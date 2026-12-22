@@ -73,9 +73,13 @@ try {
     if ($LASTEXITCODE) { throw 'Test compile failed' }
     java -ea "@$out/test.args" bridge.BridgeTest
     if ($LASTEXITCODE) { throw 'Tests failed' }
-    $artifact = "numen-littletiles-0.9.4-beta.jar"
+    $artifact = "numen-littletiles-0.9.5-beta.jar"
     jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources . LICENSE THIRD_PARTY_NOTICES.md LICENSES
     if ($LASTEXITCODE) { throw 'Packaging failed' }
+    $entries = jar tf "build/$artifact"
+    if ($LASTEXITCODE -or ($entries -match '^team/creative/|Test\.class$')) {
+        throw 'Unexpected test or dependency classes in the mod artifact'
+    }
     if ($Install) {
         $config = Join-Path $Instance 'config/numen-littletiles.properties'
         if (!(Test-Path -LiteralPath $config)) {
@@ -95,7 +99,7 @@ try {
                 [IO.File]::AppendAllText($config, "`n`n" + ($additions -join "`n`n") + "`n", $utf)
             }
         }
-        $older = @(Get-ChildItem -LiteralPath $mods -File | Where-Object { $_.Name -match '^numen-littletiles-0\.(?:[1-8]\.0|9\.3-beta)\.jar$' })
+        $older = @(Get-ChildItem -LiteralPath $mods -File | Where-Object { $_.Name -match '^numen-littletiles-0\.(?:[1-8]\.0|9\.[34]-beta)\.jar$' })
         if ($older.Count -gt 1) { throw 'Multiple older versions installed' }
         $target = Join-Path $mods $artifact
         if ($older.Count -eq 1) {
