@@ -120,6 +120,7 @@ public class BridgeTest {
         RegionTest.run();
         QualityTest.run();
         JournalTest.run();
+        DeltaTest.run();
         ProjectTest.run();
     }
 }
