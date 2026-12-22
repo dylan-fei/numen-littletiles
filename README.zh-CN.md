@@ -30,6 +30,37 @@ print(w.commit(id, "keep"))
 
 草稿保存在游戏目录的 `numen-littletiles-workspaces/`，按拥有者、伙伴、世界目录和维度隔离。目录名称使用摘要。模型编号取模型 SHA-256 的前 128 位，提交时重新验证。草稿长期保留，移动世界目录会改变工作区定位。模型文件和图片不要手工覆盖，外部蓝图放在工作区的 imports 子目录内。
 
+## 场景工作台
+
+用 ApiSearch 查询 `select:littletiles.scene`。从[天文台示例](examples/observatory.lua)开始，128×128×128 指世界整格数，微格精度另选。一次创建统一坐标系的完整草稿，检查后再提交。
+
+| littletiles.scene 接口 | 用途 |
+|---|---|
+| `camera(id,azimuth,elevation,width)` | 自选正交视角，方位角从 +Z 算起，仰角 0–90 度，宽度 320–1920。宽度不超过 960 时双倍采样。图片路径在 details 中。 |
+| `project(id)` | 给附近主人显示约 20 秒的临时贴图投影。最多 48 格范围内 2048 个几何体。客户端和服务端需安装一致版本。 |
+| `audit(id)` | 按六面连通估算孤岛、地基接触和密度。不能保证实际承重。 |
+| `find(id,query,limit)` | 搜索组件路径或编号前缀，最多返回 100 项 |
+| `revise(id,path,replacement)` | 使用点分路径替换嵌套组件，保留其他分支 |
+| `patch(id,x,y,z,w,h,d,rules)` | 局部重采样，选区用世界坐标，公式仍以整体为中心，未命中会清空选区对应位置。生成新草稿。 |
+| `diff(before,after)` | 只读对比两份草稿或两个流式模型 |
+| `update(before,after)` | 仅写入变化的位置，可能移除方块。原几何、颜色和网格必须匹配。 |
+| `history()`、`undo(id)`、`redo(id)` | 查询施工进度及历史。撤销和重做使用对应记录的目标编号。 |
+| `import_mesh(file,x,y,z,span,grid,material)` | 从 imports/ 读取静态 OBJ、STL、自包含 glTF 或 GLB。span 指最长边整格数。按单一材质生成表面微格。 |
+| `export_obj(id)` | 导出局部坐标 model.obj 与近似调色板 model.mtl，details 返回路径 |
+
+workspace.stage 超出单稿预算后自动按块处理，返回一个带 p- 的编号。用该编号检查、聚焦、投影、渲染、局部替换、对比、更新、导出 OBJ 或提交。workspace.list 可以找回编号。组件树、质量检查和普通草稿布尔运算需要无前缀草稿。普通补丁只重绘受影响区域及遮挡物，分区补丁复用未修改几何并重新生成整体预览。两份分区模型的差异部分需能放入修订内存预算。
+
+### Blender 交换
+
+[导入示例](examples/mesh.lua) · [曲线示例](examples/curves.lua)
+
+将 OBJ 和 MTL 放在一起，用建模软件打开。将编辑后的 OBJ 导出到工作区 imports 目录，再调用 import_mesh。OBJ、glTF 使用 Y 向上，STL 使用 Z 向上。暂不导入外部缓冲、动画、绑定或贴图。
+
+
+### 曲线与材质
+
+stone#bc7545@8 指不透明 RGB 染色，按精度 8 采样。bezier、bspline、sweep 首参均为管半径，后面依次给控制点 XYZ。loft 按升序的高度和两个半径放样，hyperboloid 指定腰半径、端半径和高度。radial、path、gradient、surface、scatter 分别生成径向阵列、折线路径阵列、渐变缩放、球面分布和固定种子散布，数量 1–128。最后一个参数使用距离实体。
+
 ## 原生斜面与组件库
 
 以下接口位于 `littletiles.design`。它们只处理工作区，检查新草稿后再用完整编号执行 workspace.commit。每段程序只启动一项长任务。
@@ -53,7 +84,7 @@ print(ramp.id, ramp.folder)
 
 组合草稿可以嵌套。修改复用已保存的子模型，重新合并并渲染父稿，不重算原公式。组件改名或重新绑定不影响旧稿。一般回执省略轮廓及材质表，需要时用 workspace.inspect 查看。局部预览根据跨度与盒数自动选择 480、720 或 960 像素宽。
 
-原生坡面独占一格，目标需为空，续建可跳过相同坡面。拒绝对坡面做同格裁剪和重叠布尔运算。体积按微格四舍五入。公式 wedge 仍为阶梯近似。新版可读取旧的普通草稿，含斜面草稿需新版读取。
+用 design.deform(x,y,z,grid,material,xyz) 定义八顶点。24 个整数先下后上，每层按西北、东北、东南、西南排列。顶点需位于本格网格内并保持角顺序。互不相交的原生变形件可在同一格追加。重叠布尔裁剪可能使用微格近似，不能保证任意形状精确裁切。
 
 [Lua 模板示例](examples/builder.lua) 包含柱、窗、屋顶、亭、穹顶、波面和阵列。littletiles.builder 的 slope 创建草稿，其他函数返回规则字符串。
 
@@ -69,7 +100,7 @@ print(d.id,d.folder,d.details)
 
 - `project.assemble('编号一,编号二')` 按世界坐标组装包围盒互不相交的草稿，支持混合精度。
 - `project.list()` 和 `project.inspect(id)` 可找回编号并查看尺寸、统计与四视图位置。
-- 核对预览和建造授权后，再单独执行 `littletiles.project.commit(id,'keep')`。支持 keep、resume、append、fill。分批提交按分区读取并预检现场，单次提交的 singleMaxBlocks 对整个项目生效。保持施工区加载，已写入的分区不会自动回滚。项目没有整项撤销，keep 中断后可用 resume 补空格。使用 workspace.control 查看进度、暂停、继续或取消。
+- 核对预览和建造授权后，再单独执行 `littletiles.project.commit(id,'keep')`。支持 keep、resume、append、fill。分批提交按分区读取并预检现场，单次提交的 singleMaxBlocks 对整个项目生效。保持施工区加载，已写入的分区不会自动回滚。完成的 keep 项目可用 scene.undo 整体撤销，keep 中断后可用 resume 补空格。使用 workspace.control 查看进度、暂停、继续或取消。
 - 草稿和项目编号分别使用。项目清单位于 projects，分区位于 parts。默认不限制分区数，仍需足够的磁盘、内存与计算时间。
 
 ## 接口
@@ -89,7 +120,7 @@ print(d.id,d.folder,d.details)
 | `workspace.control(op)` | status、pause、resume、cancel，作用于当前伙伴 |
 | `workspace.undo(id)` | 尝试撤销当前会话最近一次仍未被改动的提交，重新检查权限 |
 
-各函数位于 `littletiles` 下。长任务使用 Numen 的任务槽，避免同一伙伴同时启动两个长任务。提交会重新读取区块、边界和目标内容。blocked=-1 表示没有检查现场。返回的 placed 为实际修改的格数。检查关键位置的 content.tiles 和实际通行空间。撤销记录只保留在内存中，不能跨重启使用。
+各函数位于 `littletiles` 下。长任务使用 Numen 的任务槽，避免同一伙伴同时启动两个长任务。提交会重新读取区块、边界和目标内容。blocked=-1 表示没有检查现场。返回的 placed 为实际修改的格数。检查关键位置的 content.tiles 和实际通行空间。成功完成的 keep 和 update 历史可跨重启使用，原生 append 和 fill 仅支持会话内撤销。进度记录不提供自动回滚，中断后需核查现场。
 
 ### 设计与组合
 
@@ -100,7 +131,7 @@ print(d.id,d.folder,d.details)
 - sphere(r)、box(w,h,d)、cylinder(r,h)、cone(r,h)、ellipsoid(rx,ry,rz)、torus(R,r)、arch(r,厚度,深度)、wedge(w,h,d)、polygon(边数,内切半径,高度)、spiral(半径,螺距,管半径)。
 - move(dx,dy,dz,形状)、turn(绕Y轴弧度,形状)、mirror(轴序号,形状)、repeat(x周期,y周期,z周期,形状)、extrude(高度,水平截面)、shell(厚度,形状)。shell 支持球、盒、圆柱和环体。
 - union 保留重叠处左材质，append 禁止重叠，overwrite 优先右侧，subtract 从左侧扣除右侧，intersect 保留交集，replace 只替换相交区域的材质。以上只编辑草稿。
-- 每份草稿导出 blueprint.snbt。支持普通长方体和本桥接模组导出的平面坡体，不支持任意变形、动态结构、染色和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
+- 每份草稿导出 blueprint.snbt。支持本模组导出的静态变形和不透明染色，不支持任意外部角点编码、动态结构和自定义方块状态。导出文件不含世界原点，重新导入时用参数指定。
 
 ### 提交策略
 
@@ -126,7 +157,7 @@ single 会提前准备全部指令并统一授权，可能造成较长的游戏�
 - keep 使用 Numen 指令权限，只向空气放置，沿用 setblock keep，不扣材料。resume 跳过与草稿完全相同的位置，仅补空格。
 - append 和 fill 使用 Numen 放置授权及 LittleTiles 原生动作。append 有碰撞则拒绝；fill 裁剪已占部分。生存模式受材料限制。遇到复杂结构、变形块或非默认状态时停止。不要在玩家或生物所在处施工。
 
-## v0.4.0 资源调度
+## 资源调度
 
 | 配置 | 默认值 | 用途 |
 |---|---:|---|
@@ -146,6 +177,8 @@ single 会提前准备全部指令并统一授权，可能造成较长的游戏�
 以 `formula.limits()` 返回值为准。可用精度取 LittleTiles 已启用网格和配置的交集。每格按输出精度的三次方计费（`maxSamples` 预算仍按输出精度计算）。默认精度 32 时单份可容纳 16384 格。实际还受盒数及内存限制。单格过复杂、规则过多时应简化设计。一个材质可写多条规则；一次命中多个相邻微格可能只需保存一个长方体。低精度 `@grid` 规则按自身采样网格去重计算，且当格内所有候选规则均低于输出精度时，合并也会在粗网格完成再缩放输出，可大幅减少实际采样开销。
 
 ## 从源码构建
+
+128³ 压测可使用独立配置，maxBlocks 与 maxBoxes 至少 2097152，精度 32 时 maxSamples 至少 68719476736，maxPlanMiB 设为 256，另需足够的 JVM 堆。构建后使用运行目录的 test.args 启用 Java 断言运行 bridge.WorkbenchTest 或 bridge.Showcase，唯一参数为配置路径。两者都不会放置方块。
 
 需要 PowerShell 7 和 JDK 21 或更新版本。目标字节码为 Java 21。构建不下载游戏或第三方模组。可将上述模组、已映射的 Minecraft 客户端、NeoForge 客户端及 universal JAR 和对应运行依赖放在同一依赖目录。Numen 内嵌的 Minecraft 插件由脚本提取。
 

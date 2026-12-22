@@ -31,6 +31,37 @@ Review front.png, back.png, top.png and elevation.png in the returned folder rel
 print(littletiles.workspace.commit("REVIEWED_DRAFT_ID","keep"))
 ```
 
+## Scene workbench
+
+Use ApiSearch with `select:littletiles.scene`. Work on saved IDs. Inspect a change before issuing another world operation. The [128-cube observatory](examples/observatory.lua) is one Lua design in one coordinate frame. Its 128-block width, height and depth are independent of the microcell grid.
+
+| Call under littletiles.scene | Behavior |
+|---|---|
+| `camera(id,azimuth,elevation,width)` | Orthographic orbit PNG, degrees from +Z, elevation 0–90, width 320–1920. Widths up to 960 use 2× supersampling. Read details for the path. |
+| `project(id)` | A temporary textured overlay for the owner, up to 2048 nearby pieces within 48 blocks, for about 20 seconds. Both sides need the same bridge. |
+| `audit(id)` | Flag isolated components, ground contact and dense cells by six-connected occupancy. This cannot certify structural support. |
+| `find(id,query,limit)` | Search dotted component paths or ID prefixes with a limit of 1–100 |
+| `revise(id,path,replacement)` | Rebuild ancestors of the selected component with a new draft or alias |
+| `patch(id,x,y,z,w,h,d,rules)` | Resample a world-space region in the original model frame. Unmatched cells in that region are cleared. Saves a new version. |
+| `diff(before,after)` | Compare two drafts or two streamed handles. No block changes. |
+| `update(before,after)` | Write changed cells only. Can remove blocks. Existing geometry, tint and grid must match the source. |
+| `history()`, `undo(id)`, `redo(id)` | Read progress or traverse persisted keep and update operations using the target ID reported by history |
+| `import_mesh(file,x,y,z,span,grid,material)` | Import a static OBJ, STL, self-contained glTF or GLB from imports/. Longest side in blocks. Conservative surface voxels, one material. |
+| `export_obj(id)` | Write draft-local model.obj and model.mtl with an approximate palette. Read the path in details. |
+
+Large formula drafts automatically retry with bounded partitions and return one `p-` handle. Use it unchanged for workspace inspection and placement, close-ups, camera views, overlays, region patches, diff, update and OBJ export. Find streamed IDs with workspace.list(). Component trees, audit and ordinary draft booleans use unprefixed drafts. Edits reuse unchanged parts. A streamed difference requires changed partitions to fit the revision budget. Ordinary patches redraw their affected screen rectangle with occluders. Streamed edits regenerate the unified views.
+
+### Blender exchange
+
+[Mesh import example](examples/mesh.lua) · [Curve examples](examples/curves.lua)
+
+Import OBJ and MTL together in a mesh editor. Export a Y-up OBJ to the workspace imports folder before calling import_mesh. STL is interpreted as Z-up. Embedded textures, rigging, animation and external glTF buffers are not imported.
+
+
+### Curves and materials
+
+Use `stone#bc7545@8` for an opaque RGB tint sampled at grid 8. Curve tubes accept bezier(radius, four XYZ triples), bspline(radius, four or more XYZ triples) and sweep(radius, two or more XYZ triples). Use loft(y,rx,rz,...) with increasing heights, hyperboloid(waist,rim,height) or rings(count,r0,r1,y0,y1,tube). Arrays include radial(count,r,solid), path(count,XYZ triples...,solid), gradient(count,dx,dy,dz,s0,s1,solid), surface(count,r,solid) and scatter(count,seed,w,h,d,solid). Count is 1–128. The array input must be a distance solid.
+
 ## Native slopes and reusable designs
 
 The `littletiles.design` functions below work in the persistent workspace. They never place blocks. Use a separate reviewed `workspace.commit` call with a full draft ID. Keep one long-running job per program.
@@ -54,7 +85,7 @@ print(ramp.id, ramp.folder)
 
 A component can itself be a composed design. Revision reuses saved geometry, then merges and renders the new parent. It does not re-evaluate the original formulas. Rebinding a name does not change earlier designs. Inspect and catalog queries return details, while normal staging and placement omit the silhouette and material table. Focus automatically chooses widths of 480, 720 or 960 pixels.
 
-Native slopes occupy a block on their own. Use empty targets. Shared-cell clipping and overlapping CSG on slopes are rejected. Resume supports matching native slopes. Counts round the volume of a sloped box to the nearest microcell. Formula wedge remains voxel-based. Existing ordinary drafts still load. Sloped drafts require this version for reading.
+Use `design.deform(x,y,z,grid,material,xyz)` with 24 integer coordinates. Supply bottom then top, each NW, NE, SE, SW. Keep vertices within the grid and preserve corner ordering. Degenerate and unsupported shapes are rejected. Disjoint native pieces retain their geometry when appended in one cell. Overlapping boolean results use microgrid approximation. Intersecting arbitrary deformations are not exact CAD cuts. Check the result before placement.
 
 Use [builder.lua examples](examples/builder.lua) for columns, windows, roofs, pavilions, domes, waves and periodic arrays. The bundled `littletiles.builder` functions return formula strings except for slope, which creates a draft. Use `select:littletiles.design` and `select:littletiles.builder` to discover these interfaces.
 
@@ -75,7 +106,7 @@ print(d.id, d.folder, d.details)
 | `list()` and `inspect(id)` | Find recent project IDs, totals, bounds and image folders |
 | `commit(id,mode)` | Place the reviewed project in one Numen task |
 
-Use `littletiles.project.commit("REVIEWED_PROJECT_ID","keep")` only after reviewing the project. Batched mode validates the saved parts and streams them in order. World checks and permissions run per partition. Keep target chunks loaded. Single mode requires the entire project to fit the single-write and memory budgets. A later failure can leave earlier placements in place. Use resume after an interrupted keep operation. Project-wide undo is unavailable.
+Use `littletiles.project.commit("REVIEWED_PROJECT_ID","keep")` only after reviewing the project. Batched mode validates the saved parts and streams them in order. World checks and permissions run per partition. Keep target chunks loaded. Single mode requires the entire project to fit the single-write and memory budgets. A later failure can leave earlier placements in place. Use resume after an interrupted keep operation. Completed keep projects support scene.undo.
 
 ## Draft API
 
@@ -96,7 +127,7 @@ All names below are under `littletiles`. Start one long job per companion at a t
 | `workspace.control(op)` | Request status, pause, resume or cancel for the current job |
 | `workspace.undo(id)` | Attempt to undo the latest unchanged draft placement in this session with fresh permissions |
 
-Reports include blocks, voxels, boxes, blocked, placed, id, folder and details. A blocked count of -1 means the site was not checked. Verify placement using the changed count and the actual world. Undo history is held in memory.
+Reports include blocks, voxels, boxes, blocked, placed, id, folder and details. A blocked count of -1 means the site was not checked. Verify placement using the changed count and the actual world. Completed keep and update history persists in the workspace. Native append/fill undo is session-only. Checkpoints are progress records, not atomic rollback. Partial changes require site inspection.
 
 Drafts live under `numen-littletiles-workspaces/`, scoped by owner, companion, world directory and dimension. Projects use projects/ for manifests and parts/ for geometry. Keep these files together. Moving the world directory changes its workspace location. IDs use the first 128 bits of a SHA-256 digest, checked again on load.
 
@@ -108,7 +139,7 @@ The origin is the minimum world corner. Dimensions are whole blocks. Local x, y 
 - Solids include sphere(radius), box(width,height,depth), cylinder(radius,height), cone(radius,height), ellipsoid(rx,ry,rz), torus(major,minor), arch(radius,thickness,depth), wedge(width,height,depth), polygon(sides,apothem,height) and spiral(radius,pitch,tubeRadius).
 - Nest shapes with move(dx,dy,dz,shape), turn(yaw,shape), mirror(axis,shape), repeat(dx,dy,dz,shape), extrude(height,profile) and shell(thickness,solid). Use numeric literals for dimensions. Shell supports spheres, boxes, cylinders and tori.
 - Draft operations include union (left wins), append (reject overlap), overwrite (right wins), subtract, intersect and replace (recolor the intersection only).
-- Each ordinary draft exports blueprint.snbt for untinted axis-aligned cuboids. Import at a specified minimum corner. The importer also accepts planar slope boxes encoded by this bridge. Arbitrary vertex deformation, animation and custom states are unsupported.
+- Ordinary drafts export blueprint.snbt with geometry and opaque tints. The bridge can read its own static transforms. Dynamic structures, arbitrary external corner encodings and custom block states are unsupported.
 
 ## Settings
 
@@ -130,7 +161,7 @@ Copy the [annotated configuration](numen-littletiles.properties) to `config/nume
 
 A grid of 32 costs 32³ samples per block, giving a theoretical 16384 blocks per partition at the default sample limit. The effective grid list also depends on LittleTiles. The heap guard caps estimated plan memory at one sixteenth of the maximum JVM heap. Rule count, palette size and single-block complexity require changes to the formula when over budget. Available memory, storage, time and world boundaries still apply.
 
-## Scheduling in v0.4.0
+## Scheduling
 
 | Setting | Default | Effect |
 |---|---:|---|
@@ -155,6 +186,8 @@ Preview and blueprint checksums are saved in previews.sha256. Opening an older d
 - World access, game registries, permissions and block updates remain on the server thread, using cached block IDs, live material validation, lightweight `/setblock` permission probes for `keep` and a soft tick budget. Batched placement checks permissions immediately before each write. Single mode prepares all commands and authorizes the entire set before writing. A refusal can leave earlier batches in place.
 
 ## Build and test
+
+For a 128³ stress test, use a separate configuration with maxBlocks and maxBoxes at least 2097152, maxSamples at least 68719476736 for grid 32, maxPlanMiB 256 and enough heap for the memory guard. After a successful build use the generated test.args from its run directory with Java assertions and run bridge.WorkbenchTest or bridge.Showcase with the configuration path as the only argument. These tests do not place any blocks.
 
 Use PowerShell 7 and JDK 21 or later. The bytecode target is Java 21. Provide the three mod JARs, mapped Minecraft client, NeoForge client and universal JARs and matching runtime libraries in a flat dependency directory. The script extracts the embedded Numen Minecraft plugin.
 
