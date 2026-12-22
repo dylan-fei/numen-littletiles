@@ -117,7 +117,7 @@ final class Blueprint {
             for(int i=0;i<list.size();i++) {
                 int[] a=list.getIntArray(i);
                 if(a.length==1&&a[0]==-1) continue;
-                if((a.length!=6&&a.length!=8&&a.length!=9)||++count>limits.boxes) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
+                if((a.length<6||a.length>19)||++count>limits.boxes) throw new IllegalArgumentException("Only untinted ordinary boxes supported");
                 for(int j=0;j<3;j++) {
                     if(a[j]<0||a[j]>=a[j+3]||a[j+3]>limits.axis*g) throw new IllegalArgumentException("Invalid bounds");
                     max[j]=Math.max(max[j],a[j+3]);
@@ -131,9 +131,8 @@ final class Blueprint {
                 int[] b=list.getIntArray(i);
                 if(b.length==1) continue;
                 if(b.length!=6) {
-                    if(b[0]%g!=0||b[1]%g!=0||b[2]%g!=0) throw new IllegalArgumentException("Misaligned slope");
                     int[] local=b.clone();
-                    for(int t=0;t<6;t++) local[t]-=b[t%3];
+                    for(int t=0;t<6;t++) local[t]-=b[t%3]/g*g;
                     builder.add(b[0]/g,b[1]/g,b[2]/g,id,Roof.decode(local,g));
                     continue;
                 }

@@ -24,8 +24,9 @@ final class Preview {
             for(int mask=0;mask<8;mask++) {
                 if(index++%stride!=0) continue;
                 int vertex=(mask+boxIndex)&7;
-                points.add(new Marker(cell.x()+((vertex&1)==0?b.x():b.u())/g,
-                    cell.y()+((vertex&2)==0?b.y():b.roof()==null?b.v():((vertex&4)==0?((vertex&1)==0?b.roof().nw():b.roof().ne()):((vertex&1)==0?b.roof().sw():b.roof().se())))/g,cell.z()+((vertex&4)==0?b.z():b.w())/g));
+                int[] v=b.vertices();
+                int index3=3*((vertex&4)==0?vertex&1:3-(vertex&1))+((vertex&2)==0?0:12);
+                points.add(new Marker(cell.x()+v[index3]/g,cell.y()+v[index3+1]/g,cell.z()+v[index3+2]/g));
             }
             boxIndex++;
         }
@@ -86,7 +87,22 @@ final class Preview {
     private void triangle(double[] a,double[] b,double[] c,int rgb) {
         face(a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2],rgb,true);
     }
+    private double[] point(Plan.Cell c,team.creative.creativecore.common.util.math.vec.Vec3f v) {
+        double g=c.grid(),x=c.x()+v.x/g-mx,y=c.y()+v.y/g-my,z=c.z()+v.z/g-mz;
+        return new double[]{W*.5+scale*(ax*x+az*z),H*.5+scale*(bx*x+by*y+bz*z),cx*x+cy*y+cz*z};
+    }
     private void slope(Plan.Cell c,Roof r,int color) {
+        if(r.points()!=null) {
+            r.faces(c.grid(),(a,b,d)->{
+                double nx=(b.y-a.y)*(d.z-a.z)-(b.z-a.z)*(d.y-a.y);
+                double ny=(b.z-a.z)*(d.x-a.x)-(b.x-a.x)*(d.z-a.z);
+                double nz=(b.x-a.x)*(d.y-a.y)-(b.y-a.y)*(d.x-a.x);
+                int rgb=Math.abs(ny)>=Math.max(Math.abs(nx),Math.abs(nz))?color:
+                    Math.abs(nx)>Math.abs(nz)?(color&0xfefefe)>>>1:((color&0xfcfcfc)>>>2)*3;
+                triangle(point(c,a),point(c,b),point(c,d),rgb);
+            });
+            return;
+        }
         double[][] p=new double[8][3];
         int[] heights={r.nw(),r.ne(),r.se(),r.sw()};
         for(int i=0;i<8;i++) {

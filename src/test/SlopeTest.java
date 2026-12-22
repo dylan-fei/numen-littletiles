@@ -32,6 +32,13 @@ final class SlopeTest {
                 .parts().get("minecraft:stone").getFirst().roof().equals(r.rotate("right"));
             if(r.nw()==16 && r.ne()==0) Files.copy(d.dir().resolve("front.png"),Path.of("build","slope.png"),StandardCopyOption.REPLACE_EXISTING);
         }
+        var pts=List.of(0,0,0, 16,0,0, 16,0,16, 0,0,16, 4,16,4, 12,16,4, 12,12,12, 4,16,12);
+        var sculpt=Design.edit(studio,new Design.Vertices(1,80,1,16,"stone",pts),()->false);
+        var sculpted=studio.save(sculpt.spec(),sculpt.plan()).get();
+        assert studio.load(sculpted.id()).plan().equals(sculpt.plan());
+        var imported=Blueprint.decode(Blueprint.export(sculpt.spec(),sculpt.plan()),1,80,1,()->false,studio.limits);
+        assert imported.plan().equals(sculpt.plan());
+        assert sculpt.plan().voxels()>0 && sculpt.plan().voxels()<4096;
         var api=com.dwinovo.numen.api.sdk.ApiSearch.search("select:littletiles.design",5,null);
         for(var fn:List.of("profile","slope","corners","bind","catalog","tree","compose","revise","array","focus"))
             assert api.contains("field "+fn+" fun"):api;

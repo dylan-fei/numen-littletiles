@@ -7,6 +7,11 @@ import java.util.function.BooleanSupplier;
 
 /** Named references resolve to immutable draft IDs at composition time. */
 public final class Design {
+    public record Vertices(int x,int y,int z,int grid,String material,List<Integer> xyz) {}
+    @Fn("Deform a cell using 8 XYZ triples in grid units. Bottom then top, each NW NE SE SW.")
+    public static Job<Bridge.Report> deform(ServerCall call,Vertices args) {
+        return Job.of(new Construction.Order(call,args));
+    }
     public record Ramp(int x,int y,int z,int grid,String material,String direction) {}
     public record Corners(int x,int y,int z,int grid,String material,int nw,int ne,int se,int sw) {}
     public record Profile(int x,int y,int z,int grid,String material,List<Integer> heights,int depth) {}
@@ -69,7 +74,7 @@ public final class Design {
             throw new IllegalArgumentException("Use a lowercase component name of 1..48 characters");
         return name;
     }
-    private static String resolve(Studio s,String value) throws Exception {
+    static String resolve(Studio s,String value) throws Exception {
         if(value.matches("[a-f0-9]{32}")) return value;
         Path file=s.root.resolve("components").resolve(key(value)+".ref");
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=32)
@@ -106,6 +111,14 @@ public final class Design {
     }
 
     static Models.Design edit(Studio s,Object edit,BooleanSupplier stop) throws Exception {
+        if(edit instanceof Vertices a) {
+            String id=a.material.contains(":")?a.material:"minecraft:"+a.material;
+            if(id.length()>192||!Plan.BLOCK_ID.matcher(id).matches()) throw new IllegalArgumentException("Bad material");
+            var spec=new Plan.Spec(a.x,a.y,a.z,1,1,1,a.grid,"vertices "+id+" "+a.xyz);
+            spec.check(s.limits);
+            var cell=Plan.cell(a.x,a.y,a.z,a.grid,Map.of(id,List.of(Roof.deform(a.xyz,a.grid))));
+            return new Models.Design(spec,new Plan(List.of(cell),cell.voxels(),1));
+        }
         if(edit instanceof Ramp a) return slope(a,s.limits);
         if(edit instanceof Corners a) return shape(a.x,a.y,a.z,a.grid,a.material,new Roof(a.nw,a.ne,a.se,a.sw),s.limits);
         if(edit instanceof Profile a) {

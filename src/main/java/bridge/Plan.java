@@ -12,7 +12,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
     private static final ThreadLocal<short[]> SCRATCH = new ThreadLocal<>();
 
     static short[] scratch(int len) {
-        if (len > 32768) return new short[len];
+
         short[] buf = SCRATCH.get();
         if (buf == null || buf.length < len) {
             buf = new short[len];
@@ -24,6 +24,21 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
     }
 
     record Rule(String material, int grid, Expression.Node predicate) {}
+    // Full cells share immutable geometry per worker. Only coordinates and command state are per-cell.
+    private static final ThreadLocal<Map<String,Map<String,List<Box>>>> SOLIDS=ThreadLocal.withInitial(HashMap::new);
+    static Cell solid(int x,int y,int z,int g,String id) {
+        var cache=SOLIDS.get();
+        if(cache.size()>512) cache.clear();
+        var parts=cache.get(id);
+        if(parts==null||parts.get(id).getFirst().u()!=g) {
+            parts=Map.of(id,List.of(new Box(0,0,0,g,g,g)));
+            cache.put(id,parts);
+        }
+        return new Cell(x,y,z,g,parts,g*g*g,1,86+digits(x)+digits(y)+digits(z)+4*digits(g)+id.length());
+    }
+    static int index(Spec spec,Cell c) {
+        return ((c.y-spec.oy)*spec.sz+c.z-spec.oz)*spec.sx+c.x-spec.ox;
+    }
     static final class Cell {
         private final int x, y, z, grid, voxels, boxes, commandLength;
         private final Map<String,List<Box>> parts;
@@ -41,7 +56,11 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         Map<String,List<Box>> parts() { return parts; }
         int voxels() { return voxels; }
         int boxes() { return boxes; }
-        boolean inclined() { return boxes==1 && parts.values().iterator().next().getFirst().roof()!=null; }
+        boolean full() { return boxes==1 && voxels==grid*grid*grid && !inclined(); }
+        boolean inclined() {
+            for(var list:parts.values()) for(var b:list) if(b.roof!=null) return true;
+            return false;
+        }
         int commandLength() { return commandLength; }
         String preparedCommand() {
             String s=command;
@@ -89,8 +108,14 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
     }
     record Box(int x, int y, int z, int u, int v, int w, Roof roof) {
         Box(int x,int y,int z,int u,int v,int w) { this(x,y,z,u,v,w,null); }
+        int[] vertices() {
+            return roof!=null?roof.vertices(u):new int[]{x,y,z,u,y,z,u,y,w,x,y,w,x,v,z,u,v,z,u,v,w,x,v,w};
+        }
+        team.creative.littletiles.common.math.box.LittleBox nativeBox() {
+            return roof==null?new team.creative.littletiles.common.math.box.LittleBox(x,y,z,u,v,w):roof.nativeBox(u);
+        }
         String tag() { return "[I;0,"+x+","+y+","+z+","+u+","+v+","+w+"]"; }
-        int volume() { return roof==null?(u-x)*(v-y)*(w-z):(int)Math.round((roof.nw()+roof.se())*.5*u*w); }
+        int volume() { return roof==null?(u-x)*(v-y)*(w-z):roof.volume(u); }
     }
     record Spec(int ox,int oy,int oz,int sx,int sy,int sz,int grid,String rules) {
         int volume() { return sx*sy*sz; }
@@ -144,7 +169,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             int classification = rule.predicate.classify(x0,y0,z0,1);
             if (classification<0) continue;
             if (classification>0 && candidates.isEmpty())
-                return cell(wx,wy,wz,g,Map.of(rule.material,List.of(new Box(0,0,0,g,g,g))));
+                return solid(wx,wy,wz,g,rule.material);
             candidates.add(rule);
             if (classification>0) { lastAlwaysTrue = true; break; }
             if (rule.grid > maxG) maxG = rule.grid;
@@ -332,6 +357,8 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
                 boxes++;
             }
         }
+        if(boxes==1&&voxels==g*g*g&&parts.values().iterator().next().getFirst().roof()==null)
+            return solid(x,y,z,g,parts.keySet().iterator().next());
         return new Cell(x,y,z,g,parts,voxels,boxes,cmdLen);
     }
 
@@ -341,7 +368,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         var program=compile(s,Limits.DEFAULT);
         program.forEach(r->check.accept(r.material));
         var cells=new ArrayList<Cell>();
-        int count=0, boxes=0;
+        long count=0; int boxes=0;
         for (int i=0;i<s.volume();i++) {
             var c=render(s,s,program,i,()->false,Limits.DEFAULT);
             if (c!=null) { cells.add(c); count+=c.voxels(); boxes+=c.boxes(); }

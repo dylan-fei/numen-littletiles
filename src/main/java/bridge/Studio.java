@@ -154,7 +154,7 @@ final class Studio {
             try(var out=new DataOutputStream(new BufferedOutputStream(new DigestOutputStream(
                 Files.newOutputStream(temp.resolve("model.bin")),sha),65536))) {
                 boolean slopes=plan.cells().stream().anyMatch(Plan.Cell::inclined);
-                out.writeUTF(slopes?"LT-STUDIO-2":"LT-STUDIO-1");
+                out.writeUTF(slopes?"LT-STUDIO-4":"LT-STUDIO-1");
                 out.writeUTF(dimension);
                 for(int v:new int[]{s.ox(),s.oy(),s.oz(),s.sx(),s.sy(),s.sz(),s.grid()}) out.writeInt(v);
                 out.writeUTF(s.rules());
@@ -170,8 +170,7 @@ final class Studio {
                             if(slopes) {
                                 out.writeBoolean(b.roof()!=null);
                                 if(b.roof()!=null) {
-                                    var r=b.roof();
-                                    out.writeByte(r.nw()); out.writeByte(r.ne()); out.writeByte(r.se()); out.writeByte(r.sw());
+                                    for(int coordinate:b.vertices()) out.writeByte(coordinate);
                                 }
                             }
                         }
@@ -257,7 +256,7 @@ final class Studio {
         var digest=sha();
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
             String format=in.readUTF();
-            if(format.equals("LT-STUDIO-2")) {
+            if(format.equals("LT-STUDIO-2") || format.equals("LT-STUDIO-4")) {
                 var plan=load(id).plan();
                 return new PartCounts(plan.cells().size(),plan.voxels(),plan.boxes());
             }
@@ -308,7 +307,8 @@ final class Studio {
         var digest=sha();
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
             String format=in.readUTF();
-            boolean slopes=format.equals("LT-STUDIO-2");
+            boolean legacy=format.equals("LT-STUDIO-2");
+            boolean slopes=legacy||format.equals("LT-STUDIO-4");
             if ((!slopes&&!format.equals("LT-STUDIO-1")) || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
             var s=new Plan.Spec(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readUTF());
             s.check(limits);
@@ -339,11 +339,16 @@ final class Studio {
                         if(b.x()>=b.u()||b.y()>=b.v()||b.z()>=b.w()||b.u()>g||b.v()>g||b.w()>g)
                             throw new IOException("Invalid cuboid");
                         if(slopes && in.readBoolean()) {
-                            var r=new Roof(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte());
-                            var slope=r.box(g);
-                            if(size!=1||m!=1||slope.roof()==null||b.x()!=0||b.y()!=0||b.z()!=0||b.u()!=g||b.w()!=g||b.v()!=r.max())
-                                throw new IOException("Invalid slope");
-                            b=slope;
+                            Plan.Box shape;
+                            if(legacy) shape=new Roof(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte()).box(g);
+                            else {
+                                var vertices=new ArrayList<Integer>(24);
+                                for(int v=0;v<24;v++) vertices.add(in.readUnsignedByte());
+                                shape=Roof.deform(vertices,g);
+                            }
+                            if(shape.roof()==null||shape.x()!=b.x()||shape.y()!=b.y()||shape.z()!=b.z()||
+                                shape.u()!=b.u()||shape.v()!=b.v()||shape.w()!=b.w()) throw new IOException("Invalid geometry");
+                            b=shape;
                         }
                         boxes.add(b);
                     }
