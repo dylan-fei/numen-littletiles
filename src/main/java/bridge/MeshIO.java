@@ -153,7 +153,10 @@ final class MeshIO {
         var q=numbers(node,"rotation",0,0,0,1);
         var t=numbers(node,"translation",0,0,0);
         var s=numbers(node,"scale",1,1,1);
-        double x=q[0],y=q[1],z=q[2],w=q[3];
+        // Exporters store rotations as float32. Normalize before composing node transforms.
+        double norm=Math.hypot(Math.hypot(q[0],q[1]),Math.hypot(q[2],q[3]));
+        require(Double.isFinite(norm)&&norm>0,"Invalid glTF quaternion");
+        double x=q[0]/norm,y=q[1]/norm,z=q[2]/norm,w=q[3]/norm;
         return new double[]{
             (1-2*(y*y+z*z))*s[0],2*(x*y+w*z)*s[0],2*(x*z-w*y)*s[0],0,
             2*(x*y-w*z)*s[1],(1-2*(x*x+z*z))*s[1],2*(y*z+w*x)*s[1],0,
@@ -317,21 +320,36 @@ final class MeshIO {
     }
     private static int lower(double a) { return Math.max(0,(int)Math.floor(a-1e-8)); }
     private static int upper(double a,int max) { return Math.min(max,(int)Math.ceil(a+1e-8)); }
-    private static int blocks(double a,double scale,int span) {
-        return Math.min(span,Math.max(1,(int)Math.ceil(a*scale-1e-10)));
+    // The error of subtracting the minimum and scaling is relative to the whole
+    // extent, even at a vertex near zero. Never inflate the triangle-box test itself.
+    static double snap(double pixel,double extent) {
+        double nearest=Math.rint(pixel);
+        double tolerance=Math.min(1e-3,3.0*Math.ulp((float)extent));
+        return Math.abs(pixel-nearest)<=tolerance?nearest:pixel;
+    }
+    private static V snapped(V point,double extent) {
+        return new V(snap(point.x,extent),snap(point.y,extent),snap(point.z,extent));
+    }
+    private static int blocks(double pixels,int grid,int span) {
+        return Math.min(span,Math.max(1,(int)Math.ceil(pixels/grid)));
     }
     private Models.Design sample(int x,int y,int z,int span,int grid,String material) {
         V size=hi.sub(lo);
-        double scale=span/Math.max(size.x,Math.max(size.y,size.z));
-        spec=new Plan.Spec(x,y,z,blocks(size.x,scale,span),blocks(size.y,scale,span),blocks(size.z,scale,span),grid,"mesh");
+        double extent=(double)span*grid;
+        double scale=extent/Math.max(size.x,Math.max(size.y,size.z));
+        V bounds=snapped(size.mul(scale),extent);
+        spec=new Plan.Spec(x,y,z,blocks(bounds.x,grid,span),blocks(bounds.y,grid,span),blocks(bounds.z,grid,span),grid,"mesh");
         spec.check(limits);
         used=faces.size()*192L;
         for(var face:faces) {
             check();
-            V a=face.a.sub(lo).mul(scale*grid),b=face.b.sub(lo).mul(scale*grid),c=face.c.sub(lo).mul(scale*grid);
+            V a=snapped(face.a.sub(lo).mul(scale),extent),b=snapped(face.b.sub(lo).mul(scale),extent),
+                c=snapped(face.c.sub(lo).mul(scale),extent);
+            V normal=b.sub(a).cross(c.sub(a));
+            if(normal.x==0&&normal.y==0&&normal.z==0) continue;
             V min=a.min(b).min(c),max=a.max(b).max(c);
             Plane[] planes=new Plane[10];
-            planes[0]=Plane.of(b.sub(a).cross(c.sub(a)),a,b,c);
+            planes[0]=Plane.of(normal,a,b,c);
             int next=1;
             for(V e:List.of(b.sub(a),c.sub(b),a.sub(c))) {
                 planes[next++]=Plane.of(new V(0,e.z,-e.y),a,b,c);

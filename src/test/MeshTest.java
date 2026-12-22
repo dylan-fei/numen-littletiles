@@ -32,6 +32,15 @@ final class MeshTest {
         assert plane.voxels()==256 && plane.boxes()==4;
         Files.writeString(dir.resolve("slope.obj"),"v 0 0 0\nv 1 1 0\nv 1 1 1\nv 0 0 1\nf 1 2 3 4");
         var slope=load(studio,"slope.obj").plan();
+        // Blender's Z-up / Y-up conversion can shift the endpoints by a few float ulps.
+        Files.writeString(dir.resolve("noisy.obj"),
+            "v 0 0 0\nv 1 1 -7.55e-8\nv 1 1.000000119 0.99999994\nv 0 7.55e-8 1\nf 1 2 3 4");
+        assert slope.equals(load(studio,"noisy.obj").plan());
+        for(int extent:List.of(2,16,256,2048,32768)) {
+            assert MeshIO.snap(1+Math.min(.0009,Math.ulp((float)extent)),extent)==1;
+            assert MeshIO.snap(1.002,extent)==1.002;
+        }
+        assert MeshIO.snap(1.00001,16)==1.00001;
         // A closed triangle-box test includes both rows touching the diagonal at their corners.
         assert slope.voxels()==(16+15*2)*16;
         Files.writeString(dir.resolve("a.stl"),"solid triangle\nfacet normal 0 -1 0\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 0 0 1\nendloop\nendfacet\nendsolid\n");
@@ -55,6 +64,10 @@ final class MeshTest {
             Base64.getEncoder().encodeToString(raw.array())+"\",\"byteLength\":56");
         Files.writeString(dir.resolve("a.gltf"),embedded);
         assert expected.equals(load(studio,"a.gltf"));
+        var rotated=embedded.replace("\"scale\":[2,1,1]","\"scale\":[2,1,1],\"rotation\":[0.7071068286895752,0,0,0.7071068286895752]");
+        Files.writeString(dir.resolve("rotated.gltf"),rotated);
+        Files.writeString(dir.resolve("rotated.obj"),"v 0 0 0\nv 2 0 0\nv 0 0 1\nf 1 2 3");
+        assert load(studio,"rotated.obj").equals(load(studio,"rotated.gltf"));
         byte[] text=(json+" ".repeat((4-json.length()%4)%4)).getBytes(StandardCharsets.UTF_8);
         var glb=ByteBuffer.allocate(28+text.length+56).order(ByteOrder.LITTLE_ENDIAN);
         glb.putInt(0x46546c67).putInt(2).putInt(glb.capacity()).putInt(text.length).putInt(0x4e4f534a).put(text)
