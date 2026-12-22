@@ -143,6 +143,9 @@ final class Studio {
         sealPreviews(dir,true);
     }
     CompletableFuture<Draft> save(Plan.Spec s,Plan plan) {
+        return save(s,plan,null,null);
+    }
+    CompletableFuture<Draft> save(Plan.Spec s,Plan plan,Path parent,Plan.Spec dirty) {
         return Workers.async(()->io(()->{
             s.check(limits);
             long cost=0;
@@ -207,7 +210,9 @@ final class Studio {
             for(int i=0;i<4;i++) {
                 int v=i;
                 frames[i]=Workers.async(()->io(()->{
-                    Preview.render(s,plan,d.dir.resolve(Preview.ListHolder.VIEWS[v]+".png"),v);
+                    String file=Preview.ListHolder.VIEWS[v]+".png";
+                    if(parent==null) Preview.render(s,plan,d.dir.resolve(file),v);
+                    else Preview.patch(s,plan,d.dir.resolve(file),v,parent.resolve(file),dirty);
                     return true;
                 }));
             }

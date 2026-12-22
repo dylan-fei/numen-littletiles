@@ -8,6 +8,11 @@ public final class Scene {
     public static Job<Bridge.Report> project(ServerCall call,Workspace.Id a) {
         return Job.of(new Construction.Order(call,"texture",null,a.id()));
     }
+    public record Patch(String id,int x,int y,int z,int width,int height,int depth,String rules) {}
+    @Fn("Replace a box in a saved draft. Use world minimum corner, whole-block dimensions and rules in the original global frame. Empty matches clear the selected region. Saves a new draft.")
+    public static Job<Bridge.Report> patch(ServerCall call,Patch a) {
+        return Job.of(new Construction.Order(call,a));
+    }
     public record Output(String id) {}
     @Fn(value="Export Y-up geometry and an MTL palette to the draft folder. Read the relative path from details.",name="export_obj")
     public static Job<Bridge.Report> exportObj(ServerCall call,Output a) {

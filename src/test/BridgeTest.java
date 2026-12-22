@@ -117,6 +117,7 @@ public class BridgeTest {
         ProjectionTest.run();
         TintTest.run();
         ExportTest.run();
+        RegionTest.run();
         ProjectTest.run();
     }
 }

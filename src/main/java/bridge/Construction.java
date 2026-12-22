@@ -116,6 +116,10 @@ final class Construction implements Task {
             return;
         }
         CompletableFuture<Studio.Draft> ready;
+        if(order.edit instanceof Scene.Patch a) {
+            prepare(Region.patch(studio,a,()->cancelled));
+            return;
+        }
         if(order.edit instanceof Scene.Output a) {
             loading=Workers.async(()->Studio.io(()->new Prepared(null,null,Export.obj(studio,Design.resolve(studio,a.id())),List.of(),List.of())));
             return;
@@ -177,7 +181,7 @@ final class Construction implements Task {
                 limits=order.settings.getNow(null);
                 if(!order.mode.equals("list")) {
                     int plans=order.edit instanceof Scene.Revise||order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
-                        order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
+                        order.edit instanceof Scene.Patch||order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
                     reservation=Resources.reserve(player.getUUID(),limits,order.spec!=null&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
                         if(order.mode.equals("inspect")||preview||order.edit instanceof Scene.Find||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)

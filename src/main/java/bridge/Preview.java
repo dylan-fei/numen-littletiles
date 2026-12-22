@@ -143,6 +143,35 @@ final class Preview {
         } else p.include(model);
         p.finish(spec,file,view,model.cells().size(),model.boxes());
     }
+    // Re-rasterize every occluder intersecting the changed screen rectangle, including
+    // objects exposed by deletions. Reuse pixels outside it and refresh the labels.
+    static void patch(Plan.Spec s,Plan model,Path output,int view,Path old,Plan.Spec dirty) throws IOException {
+        var preview=new Preview(s,view);
+        var image=ImageIO.read(old.toFile());
+        if(image==null||image.getWidth()!=W||image.getHeight()!=H) {
+            render(s,model,output,view); return;
+        }
+        Rectangle area=preview.area(dirty.ox(),dirty.oy(),dirty.oz(),dirty.sx(),dirty.sy(),dirty.sz());
+        var palette=new HashMap<String,Integer>();
+        for(var c:model.cells()) {
+            if(!area.intersects(preview.area(c.x(),c.y(),c.z(),1,1,1))) continue;
+            c.parts().forEach((id,boxes)->{
+                int color=palette.computeIfAbsent(id,Preview::color);
+                for(var b:boxes) preview.draw(c,b,color);
+            });
+        }
+        Graphics2D g=preview.img.createGraphics();
+        var unchanged=new java.awt.geom.Area(new Rectangle(0,42,W,H-84));
+        unchanged.subtract(new java.awt.geom.Area(area));
+        g.setClip(unchanged); g.drawImage(image,0,0,null); g.dispose();
+        preview.finish(s,output,view,model.cells().size(),model.boxes());
+    }
+    private Rectangle area(int x,int y,int z,int w,int h,int d) {
+        double px=x+.5*w-mx,py=y+.5*h-my,pz=z+.5*d-mz;
+        double u=W*.5+scale*(ax*px+az*pz),v=H*.5+scale*(bx*px+by*py+bz*pz);
+        double dx=.5*scale*(Math.abs(ax)*w+Math.abs(az)*d),dy=.5*scale*(Math.abs(bx)*w+Math.abs(by)*h+Math.abs(bz)*d);
+        return new Rectangle((int)Math.floor(u-dx)-2,(int)Math.floor(v-dy)-2,(int)Math.ceil(2*dx)+5,(int)Math.ceil(2*dy)+5);
+    }
     void include(Plan model) {
         var palette=new HashMap<String,Integer>();
         for(var cell:model.cells()) cell.parts().forEach((name,boxes)->{
