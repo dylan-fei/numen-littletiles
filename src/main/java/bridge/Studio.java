@@ -264,8 +264,14 @@ final class Studio {
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
             String format=in.readUTF();
             if(format.equals("LT-STUDIO-2") || format.equals("LT-STUDIO-4") || format.equals("LT-STUDIO-3")) {
-                var plan=load(id).plan();
-                return new PartCounts(plan.cells().size(),plan.voxels(),plan.boxes());
+                long voxels=0,boxes=0;
+                try(var reader=new CellReader(id)) {
+                    for(Plan.Cell cell;(cell=reader.next())!=null;) {
+                        voxels+=cell.voxels();
+                        boxes+=cell.boxes();
+                    }
+                    return new PartCounts(reader.n,voxels,boxes);
+                }
             }
             if (!format.equals("LT-STUDIO-1") || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
             var s=new Plan.Spec(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readUTF());
@@ -310,74 +316,138 @@ final class Studio {
             return new PartCounts(n,voxels,count);
         }
     }
-    Draft load(String id) throws IOException {
-        Path dir=folder(id);
-        if (Files.size(dir.resolve("model.bin"))>limits.modelBytes) throw new IllegalArgumentException("maxModelMiB="+(limits.modelBytes>>20)+" exceeded");
-        var digest=sha();
-        try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
-            String format=in.readUTF();
-            boolean packed=format.equals("LT-STUDIO-3");
-            boolean legacy=format.equals("LT-STUDIO-2");
-            boolean slopes=legacy||format.equals("LT-STUDIO-4");
-            if ((!packed&&!slopes&&!format.equals("LT-STUDIO-1")) || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
-            var s=new Plan.Spec(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readUTF());
-            s.check(limits);
-            long voxels=0,cost=0;
-            Set<String> palette=new HashSet<>();
-            int n=in.readInt(), count=0,prev=-1;
-            if(n<0||n>s.volume()) throw new IOException("Invalid cell count");
-            if(packed) {
-                Plan plan=Packed.read(in,s,n,limits);
-                if(in.read()!=-1||!HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Invalid packed model");
-                if(!part) repairDraft(dir,s,plan);
-                return new Draft(id,s,plan,dir,part?"":summary(s,plan));
+    // Reopen at the saved offset for large fan-in so the merge does not hold
+    // one OS file handle per part. The complete byte stream is still verified.
+    private static final class Window extends InputStream {
+        private final Path path;
+        private long offset;
+        Window(Path path) { this.path=path; }
+        @Override public int read(byte[] b,int start,int length) throws IOException {
+            try(var channel=java.nio.channels.FileChannel.open(path,StandardOpenOption.READ)) {
+                int n=channel.read(java.nio.ByteBuffer.wrap(b,start,length),offset);
+                if(n>0) offset+=n;
+                return n;
             }
-            List<Plan.Cell> cells=new ArrayList<>(n);
-            for(int i=0;i<n;i++) {
-                int x=in.readInt(),y=in.readInt(),z=in.readInt(),g=in.readInt(),m=in.readInt();
-                int index=((y-s.oy())*s.sz()+z-s.oz())*s.sx()+x-s.ox();
-                if(x<s.ox()||x>=s.ox()+s.sx()||y<s.oy()||y>=s.oy()+s.sy()||z<s.oz()||z>=s.oz()+s.sz()||
-                   index<=prev||g!=s.grid()||m<1||m>limits.materials) throw new IOException("Invalid cell");
-                prev=index;
-                var parts=new LinkedHashMap<String,List<Plan.Box>>(m*2);
-                int perCell=0;
-                for(int j=0;j<m;j++) {
-                    String material=in.readUTF();
-                    int size=in.readInt();
-                    if(material.length()>192 || !Plan.BLOCK_ID.matcher(material).matches()||parts.containsKey(material)
-                        ||size<1||size>limits.perCell||(perCell+=size)>limits.perCell||(count+=size)>limits.boxes)
-                        throw new IllegalArgumentException("Invalid model or maxBoxes="+limits.boxes+" maxBoxesPerBlock="+limits.perCell+" exceeded");
-                    if(palette.add(material)&&palette.size()>limits.materials) throw new IllegalArgumentException("maxMaterials="+limits.materials+" exceeded");
-                    var boxes=new ArrayList<Plan.Box>(size);
-                    for(int k=0;k<size;k++) {
-                        var b=new Plan.Box(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),
-                            in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte());
-                        if(b.x()>=b.u()||b.y()>=b.v()||b.z()>=b.w()||b.u()>g||b.v()>g||b.w()>g)
-                            throw new IOException("Invalid cuboid");
-                        if(slopes && in.readBoolean()) {
-                            Plan.Box shape;
-                            if(legacy) shape=new Roof(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte()).box(g);
-                            else {
-                                var vertices=new ArrayList<Integer>(24);
-                                for(int v=0;v<24;v++) vertices.add(in.readUnsignedByte());
-                                shape=Roof.deform(vertices,g);
-                            }
-                            if(shape.roof()==null||shape.x()!=b.x()||shape.y()!=b.y()||shape.z()!=b.z()||
-                                shape.u()!=b.u()||shape.v()!=b.v()||shape.w()!=b.w()) throw new IOException("Invalid geometry");
-                            b=shape;
+        }
+        @Override public int read() throws IOException {
+            byte[] b=new byte[1];
+            return read(b,0,1)<0?-1:b[0]&255;
+        }
+    }
+
+    /** Read at most one cell ahead per partition. The last read verifies the complete digest. */
+    final class CellReader implements Closeable {
+        private final DataInputStream in;
+        private final MessageDigest digest=sha();
+        private final String id;
+        private final boolean packed,legacy,slopes;
+        private final Set<String> palette=new HashSet<>();
+        final Plan.Spec s;
+        final int n;
+        private int indexInFile,prev=-1,count,runLeft;
+        private String runMaterial;
+        private long cost;
+        private boolean verified;
+
+        CellReader(String id) throws IOException { this(id,false); }
+        CellReader(String id,boolean many) throws IOException {
+            this.id=id;
+            Path file=folder(id).resolve("model.bin");
+            if(Files.size(file)>limits.modelBytes) throw new IllegalArgumentException("maxModelMiB="+(limits.modelBytes>>20)+" exceeded");
+            InputStream source=many?new Window(file):Files.newInputStream(file);
+            in=new DataInputStream(new BufferedInputStream(new DigestInputStream(source,digest),many?4096:16384));
+            try {
+                String format=in.readUTF();
+                packed=format.equals("LT-STUDIO-3");
+                legacy=format.equals("LT-STUDIO-2");
+                slopes=legacy||format.equals("LT-STUDIO-4");
+                if((!packed&&!slopes&&!format.equals("LT-STUDIO-1"))||!dimension.equals(in.readUTF()))
+                    throw new IOException("Wrong world or format");
+                s=new Plan.Spec(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readUTF());
+                s.check(limits);
+                n=in.readInt();
+                if(n<0||n>s.volume()) throw new IOException("Invalid cell count");
+                if(packed) limits.checkCounts(n,96L*n);
+            } catch(IOException|RuntimeException e) { in.close(); throw e; }
+        }
+        private Plan.Cell packedCell() throws IOException {
+            if(runLeft==0) {
+                int start=in.readInt();
+                runLeft=in.readInt();
+                runMaterial=in.readUTF();
+                if(start<=prev||runLeft<=0||runLeft>n-indexInFile||start>s.volume()-runLeft||
+                    runMaterial.length()>192||!Plan.BLOCK_ID.matcher(runMaterial).matches()||
+                    palette.add(runMaterial)&&palette.size()>limits.materials) throw new IOException("Invalid packed run");
+                prev=start-1;
+            }
+            runLeft--; indexInFile++; prev++;
+            return Plan.solid(s.ox()+prev%s.sx(),s.oy()+prev/s.sx()/s.sz(),s.oz()+prev/s.sx()%s.sz(),s.grid(),runMaterial);
+        }
+        Plan.Cell next() throws IOException {
+            if(verified) return null;
+            if(indexInFile==n) {
+                if(in.read()!=-1||!HexFormat.of().formatHex(digest.digest()).startsWith(id))
+                    throw new IOException("Draft changed. Render again.");
+                verified=true;
+                return null;
+            }
+            if(packed) return packedCell();
+            indexInFile++;
+            int x=in.readInt(),y=in.readInt(),z=in.readInt(),g=in.readInt(),m=in.readInt();
+            int index=((y-s.oy())*s.sz()+z-s.oz())*s.sx()+x-s.ox();
+            if(x<s.ox()||x>=s.ox()+s.sx()||y<s.oy()||y>=s.oy()+s.sy()||z<s.oz()||z>=s.oz()+s.sz()||
+               index<=prev||g!=s.grid()||m<1||m>limits.materials) throw new IOException("Invalid cell");
+            prev=index;
+            var parts=new LinkedHashMap<String,List<Plan.Box>>(m*2);
+            int perCell=0;
+            for(int j=0;j<m;j++) {
+                String material=in.readUTF();
+                int size=in.readInt();
+                if(material.length()>192 || !Plan.BLOCK_ID.matcher(material).matches()||parts.containsKey(material)
+                    ||size<1||size>limits.perCell||(perCell+=size)>limits.perCell||(count+=size)>limits.boxes)
+                    throw new IllegalArgumentException("Invalid model or maxBoxes="+limits.boxes+" maxBoxesPerBlock="+limits.perCell+" exceeded");
+                if(palette.add(material)&&palette.size()>limits.materials) throw new IllegalArgumentException("maxMaterials="+limits.materials+" exceeded");
+                var boxes=new ArrayList<Plan.Box>(size);
+                for(int k=0;k<size;k++) {
+                    var b=new Plan.Box(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),
+                        in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte());
+                    if(b.x()>=b.u()||b.y()>=b.v()||b.z()>=b.w()||b.u()>g||b.v()>g||b.w()>g)
+                        throw new IOException("Invalid cuboid");
+                    if(slopes && in.readBoolean()) {
+                        Plan.Box shape;
+                        if(legacy) shape=new Roof(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte()).box(g);
+                        else {
+                            var vertices=new ArrayList<Integer>(24);
+                            for(int v=0;v<24;v++) vertices.add(in.readUnsignedByte());
+                            shape=Roof.deform(vertices,g);
                         }
-                        boxes.add(b);
+                        if(shape.roof()==null||shape.x()!=b.x()||shape.y()!=b.y()||shape.z()!=b.z()||
+                            shape.u()!=b.u()||shape.v()!=b.v()||shape.w()!=b.w()) throw new IOException("Invalid geometry");
+                        b=shape;
                     }
-                    parts.put(material,boxes);
+                    boxes.add(b);
                 }
-                var cell=Plan.cell(x,y,z,g,parts);
-                limits.checkCounts(count,cost+=Limits.cost(cell));
-                voxels+=cell.voxels(); cells.add(cell);
+                parts.put(material,boxes);
             }
-            if(in.read()!=-1 || !HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Draft changed. Render again.");
-            var plan=new Plan(List.copyOf(cells),voxels,count);
-            if(!part) repairDraft(dir,s,plan);
-            return new Draft(id,s,plan,dir,part?"":summary(s,plan));
+            var cell=Plan.cell(x,y,z,g,parts);
+            limits.checkCounts(count,cost+=Limits.cost(cell));
+            return cell;
+        }
+        public void close() throws IOException { in.close(); }
+    }
+
+    Draft load(String id) throws IOException {
+        try(var reader=new CellReader(id)) {
+            var cells=new ArrayList<Plan.Cell>(reader.n);
+            long voxels=0;
+            int boxes=0;
+            for(Plan.Cell cell;(cell=reader.next())!=null;) {
+                cells.add(cell); voxels+=cell.voxels(); boxes+=cell.boxes();
+            }
+            var plan=new Plan(Collections.unmodifiableList(cells),voxels,boxes);
+            var dir=folder(id);
+            if(!part) repairDraft(dir,reader.s,plan);
+            return new Draft(id,reader.s,plan,dir,part?"":summary(reader.s,plan));
         }
     }
     String workspaceList() throws IOException {
