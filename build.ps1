@@ -74,7 +74,7 @@ try {
     java -ea "@$out/test.args" bridge.BridgeTest
     if ($LASTEXITCODE) { throw 'Tests failed' }
     $artifact = "numen-littletiles-0.9.4-beta.jar"
-    jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources .
+    jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources . LICENSE THIRD_PARTY_NOTICES.md LICENSES
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     if ($Install) {
         $config = Join-Path $Instance 'config/numen-littletiles.properties'

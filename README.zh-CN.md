@@ -1,8 +1,12 @@
 # Numen × LittleTiles
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [MIT 许可证](LICENSE) · [第三方授权声明](THIRD_PARTY_NOTICES.md)
 
 NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
+
+本项目由社区独立开发，原创部分采用 [MIT 许可证](LICENSE)。你可以使用、修改和再分发桥接代码，复制全部或实质性部分时须保留版权及许可声明。游戏、依赖和外部素材仍适用各自的[第三方授权条款](THIRD_PARTY_NOTICES.md)。
+
+**本项目并非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，与两家公司均无关联。**
 
 ## 兼容版本与安装
 
@@ -50,12 +54,11 @@ print(w.commit(id, "keep"))
 
 workspace.stage 超出单稿预算后自动按块处理，返回一个带 p- 的编号。用该编号检查、聚焦、投影、渲染、局部替换、对比、更新、导出 OBJ 或提交。workspace.list 可以找回编号。组件树、质量检查和普通草稿布尔运算需要无前缀草稿。普通补丁只重绘受影响区域及遮挡物，分区补丁复用未修改几何并重新生成整体预览。差异查询按坐标顺序读取分区，只统计实际变化。更新和撤销的内存预算用于实际变化的格子和读取缓冲。
 
-### Blender 交换
+### 网格模型交换
 
 [导入示例](examples/mesh.lua) · [曲线示例](examples/curves.lua)
 
-将 OBJ 和 MTL 放在一起，用建模软件打开。将编辑后的 OBJ 导出到工作区 imports 目录，再调用 import_mesh。OBJ、glTF 使用 Y 向上，STL 使用 Z 向上。导入时会归一化 glTF 旋转，并按缩放后跨度的单精度浮点间距对近整数坐标进行吸附，容差最多为 0.001 微格。暂不导入外部缓冲、动画、绑定或贴图。
-
+构建和运行模组无需安装 Blender 或 Python。如需外部编辑，请将 `model.obj` 和 `model.mtl` 放在同一目录，用 Blender 或其他建模软件打开 OBJ。将编辑后的 OBJ 导出到工作区 `imports/` 目录，再调用 `scene.import_mesh`。OBJ、glTF 使用 Y 向上，STL 使用 Z 向上。导入时会归一化 glTF 旋转，并按缩放后跨度的单精度浮点间距对近整数坐标进行吸附，容差最多为 0.001 微格。暂不导入外部缓冲、动画、绑定或贴图。
 
 ### 曲线与材质
 

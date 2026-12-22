@@ -1,8 +1,12 @@
 # Numen × LittleTiles
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 Build mathematical solids in Minecraft with a Numen companion. The bridge adds Lua APIs to Numen MCP for drafting, reviewing and placing LittleTiles models. Each saved design has four rendered views and a content-based ID. Large projects use a shared coordinate system across partitions.
+
+This independent community project is distributed under the [MIT License](LICENSE). You may use, modify and redistribute the original bridge code. Keep the copyright and permission notices in copies or substantial portions. The [third-party terms](THIRD_PARTY_NOTICES.md) still apply to the game, dependencies and external assets.
+
+**NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 
 ## Install
 
@@ -51,12 +55,11 @@ Use ApiSearch with `select:littletiles.scene`. Work on saved IDs. Inspect a chan
 
 Large formula drafts automatically retry with bounded partitions and return one `p-` handle. Use it unchanged for workspace inspection and placement, close-ups, camera views, overlays, region patches, diff, update and OBJ export. Find streamed IDs with workspace.list(). Component trees, audit and ordinary draft booleans use unprefixed drafts. Edits reuse unchanged parts. The diff scans changed partitions in coordinate order and counts differences without retaining the models. Updates and undo retain the changed cells and read buffers within the revision budget. Ordinary patches redraw their affected screen rectangle with occluders. Streamed edits regenerate the unified views.
 
-### Blender exchange
+### Mesh exchange
 
 [Mesh import example](examples/mesh.lua) · [Curve examples](examples/curves.lua)
 
-Import OBJ and MTL together in a mesh editor. Export a Y-up OBJ to the workspace imports folder before calling import_mesh. STL is interpreted as Z-up. The importer normalizes glTF rotations and snaps near-integer microcell coordinates within three float32 spacings of the scaled extent, capped at 0.001 microcell. Embedded textures, rigging, animation and external glTF buffers are not imported.
-
+The bridge builds and runs without Blender or Python. To edit a model externally, keep `model.obj` and `model.mtl` together and open the OBJ in Blender or another mesh editor. Export a Y-up OBJ into the workspace `imports/` folder and call `scene.import_mesh`. STL is interpreted as Z-up. The importer normalizes glTF rotations and snaps near-integer microcell coordinates within three float32 spacings of the scaled extent, capped at 0.001 microcell. Embedded textures, rigging, animation and external glTF buffers are not imported.
 
 ### Curves and materials
 
