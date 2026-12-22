@@ -22,6 +22,10 @@ final class ExportTest {
         assert Math.abs(volume(lines)-2)<1e-6;
         assert Files.readString(d.dir().resolve("model.mtl")).contains("minecraft:gold_block");
         assert Export.obj(s,d.id()).equals(path.toString().replace('\\','/'));
+        var colored=Plan.solid(-23,80,100,16,"minecraft:stone#ff0000");
+        var tinted=s.save(spec,new Plan(List.of(colored),4096,1)).get();
+        Export.obj(s,tinted.id());
+        assert Files.readString(tinted.dir().resolve("model.mtl")).contains("Kd 1.0 0.0 0.0");
         for(Roof r:List.of(new Roof(0,16,16,0),new Roof(16,0,0,16),new Roof(0,0,16,16),new Roof(16,16,0,0))) {
             var cell=Plan.cell(-23,80,100,16,Map.of("minecraft:stone",List.of(r.box(16))));
             var slope=s.save(spec,new Plan(List.of(cell),cell.voxels(),1)).get();
