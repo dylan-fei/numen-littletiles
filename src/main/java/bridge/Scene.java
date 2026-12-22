@@ -8,6 +8,29 @@ public final class Scene {
     public static Job<Bridge.Report> project(ServerCall call,Workspace.Id a) {
         return Job.of(new Construction.Order(call,"texture",null,a.id()));
     }
+    public record Change(String operation,String from,String to) {}
+    public record Versions(String from,String to) {}
+    public record History() {}
+    @Fn("Compare saved drafts. Read added, removed and modified cell counts from details. No world writes.")
+    public static Job<Bridge.Report> diff(ServerCall call,Versions a) {
+        return Job.of(new Construction.Order(call,new Change("diff",a.from(),a.to())));
+    }
+    @Fn("After review and authorization, update only changed cells from an old draft to a new one. This can remove blocks. Requires exact original geometry.")
+    public static Job<Bridge.Report> update(ServerCall call,Versions a) {
+        return Job.of(new Construction.Order(call,new Change("update",a.from(),a.to())));
+    }
+    @Fn("Read persisted undo, redo and progress information. Use the to-ID of the corresponding entry.")
+    public static Pending<Bridge.Report> history(ServerCall call) {
+        return call.sync(new Construction.Order(call,new History()));
+    }
+    @Fn("Undo the last completed keep or update by its saved ID. Checks permissions and changed cells.")
+    public static Job<Bridge.Report> undo(ServerCall call,Workspace.Id a) {
+        return Job.of(new Construction.Order(call,new Change("undo","",a.id().replaceFirst("^p-",""))));
+    }
+    @Fn("Redo an undone placement by its ID. Rechecks the site.")
+    public static Job<Bridge.Report> redo(ServerCall call,Workspace.Id a) {
+        return Job.of(new Construction.Order(call,new Change("redo","",a.id().replaceFirst("^p-",""))));
+    }
     public record Audit(String id) {}
     @Fn("Check draft bounds, density, ground contact and disconnected islands. Block-level heuristic only.")
     public static Pending<Bridge.Report> audit(ServerCall call,Audit a) {

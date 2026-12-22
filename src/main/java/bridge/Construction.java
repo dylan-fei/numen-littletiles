@@ -48,6 +48,9 @@ final class Construction implements Task {
     private final GatedAct gate;
     private final boolean undo,preview;
     private final List<Site.Change> changes=new ArrayList<>();
+    private RevisionRun revision;
+    private CompletableFuture<Boolean> receipt;
+    private long checkpointAt=256;
     private Resources reservation;
     private Resources.Commands commands=new Resources.Commands();
     private Workers.Batch batch;
@@ -116,6 +119,15 @@ final class Construction implements Task {
             return;
         }
         CompletableFuture<Studio.Draft> ready;
+        if(order.edit instanceof Scene.History) {
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,new Journal(studio).report(),List.of(),List.of())));
+            return;
+        }
+        if(order.edit instanceof Scene.Change change) {
+            phase=change.operation();
+            revision=new RevisionRun(studio,change);
+            return;
+        }
         if(order.edit instanceof Scene.Audit a) {
             loading=Workers.async(()->Studio.io(()->{
                 var d=studio.load(Design.resolve(studio,a.id()));
@@ -186,9 +198,9 @@ final class Construction implements Task {
                 ACTIVE.put(player,this);
                 if(!order.settings.isDone()) return TaskState.RUNNING;
                 limits=order.settings.getNow(null);
-                if(!order.mode.equals("list")) {
+                if(!order.mode.equals("list")&&!(order.edit instanceof Scene.History)) {
                     int plans=order.edit instanceof Scene.Revise||order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
-                        order.edit instanceof Scene.Patch||order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
+                        order.edit instanceof Scene.Change||order.edit instanceof Scene.Patch||order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
                     reservation=Resources.reserve(player.getUUID(),limits,order.spec!=null&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
                         if(order.mode.equals("inspect")||preview||order.edit instanceof Scene.Audit||order.edit instanceof Scene.Find||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
@@ -201,6 +213,21 @@ final class Construction implements Task {
                 if(order.spec!=null && !limits.grids(Bridge.availableGrids()).contains(order.spec.grid()))
                     throw new IllegalArgumentException("Grid unavailable. Check formula.limits()");
                 begin();
+            }
+            if(revision!=null) {
+                boolean complete=revision.tick(player,gate,ms);
+                previous=revision.changed;
+                if(!complete) return TaskState.RUNNING;
+                if(revision.changed>0) HISTORY.remove(player);
+                var report=new Bridge.Report(0,0,0,-1,revision.changed,order.id,studio.relative(studio.root),revision.details);
+                result=TaskResult.ok(revision.details,report);
+                return finish(player,TaskState.SUCCESS);
+            }
+            if(receipt!=null) {
+                if(!receipt.isDone()) return TaskState.RUNNING;
+                boolean complete=receipt.getNow(false);
+                receipt=null;
+                if(complete) return order.project?projectSuccess(player):success(player,0);
             }
             if(opening!=null) {
                 if(!opening.isDone()) return TaskState.RUNNING;
@@ -244,6 +271,10 @@ final class Construction implements Task {
                 if(!preview && draft.plan().cells().isEmpty()) throw new IllegalArgumentException("Empty design");
                 if(undo) {
                     history=HISTORY.get(player);
+                    if(history==null || !history.id.equals(draft.id())) {
+                        revision=new RevisionRun(studio,new Scene.Change("undo","",draft.id()));
+                        return TaskState.RUNNING;
+                    }
                     if(history==null || !history.id.equals(draft.id())||!owner.equals(history.owner)||
                         !studio.dimension.equals(history.dimension)||history.changes.isEmpty())
                         throw new IllegalArgumentException("No matching undo history");
@@ -336,7 +367,11 @@ final class Construction implements Task {
                 Site.apply(player,c,undo);
                 c.cell().discardCommand();
                 placed++;
-                if(order.project) HISTORY.remove(player);
+                if(order.mode.equals("keep")) {
+                    if(!Delta.matches(c.cell(),Site.read(level,c.pos(),limits)))
+                        throw new IllegalStateException("Readback mismatch at "+c.pos());
+                    HISTORY.remove(player);
+                } else if(order.project) HISTORY.remove(player);
                 else if(undo) history.changes.removeFirst();
                 else {
                     var after=Site.read(level,c.pos(),limits);
@@ -345,11 +380,20 @@ final class Construction implements Task {
                     HISTORY.put(player,history);
                 }
             }
-            if(placed!=changes.size()) return TaskState.RUNNING;
-            if(!order.project) return success(player,0);
+            if(placed!=changes.size()) {
+                if(order.mode.equals("keep")&&previous+placed>=checkpointAt) checkpoint(false);
+                return TaskState.RUNNING;
+            }
+            if(!order.project) {
+                if(order.mode.equals("keep")&&placed>0) { checkpoint(true); return TaskState.RUNNING; }
+                return success(player,0);
+            }
             previous+=placed;
             placed=0;
-            if(options.single()||++part==index.ids().size()) return projectSuccess(player);
+            if(options.single()||++part==index.ids().size()) {
+                if(order.mode.equals("keep")&&previous>0) { checkpoint(true); return TaskState.RUNNING; }
+                return projectSuccess(player);
+            }
             changes.clear();
             commands=new Resources.Commands();
             scanned=authorized=stored=0;
@@ -360,11 +404,24 @@ final class Construction implements Task {
         } catch(Exception ex) {
             Throwable why=ex;
             while(why instanceof CompletionException && why.getCause()!=null) why=why.getCause();
+            if(revision!=null) previous=revision.changed;
             String message=why instanceof java.io.IOException ? "Workspace I/O failed. Check draft ID, permissions and configuration."
                 : why instanceof IllegalArgumentException || why instanceof IllegalStateException ? why.getMessage() : why.getClass().getSimpleName();
             result=TaskResult.fail("LittleTiles "+phase+" after "+(placed+previous)+" changes: "+message);
             return finish(player,TaskState.FAILED);
         }
+    }
+    private void checkpoint(boolean complete) {
+        long done=previous+placed;
+        checkpointAt=done+256;
+        long total=order.project?index.blocks():draft.plan().cells().size();
+        String id=order.project?index.id():draft.id();
+        receipt=Workers.async(()->Studio.io(()->{
+            var journal=new Journal(studio);
+            if(complete) journal.push(new Journal.Entry("",id,order.project));
+            journal.checkpoint(id,"keep",done,total);
+            return complete;
+        }));
     }
     private TaskState projectSuccess(NumenPlayer p) {
         var report=index.report(studio,previous);
