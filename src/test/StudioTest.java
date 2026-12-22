@@ -82,6 +82,17 @@ class StudioTest {
         assert Models.combine(d,d,"union",()->false,Limits.DEFAULT).plan().voxels()==plan.voxels();
         assert Models.move(d,11,22,33,"right",()->false,Limits.DEFAULT).plan().voxels()==plan.voxels();
         BridgeTest.rejects(()->Models.combine(d,d,"append",()->false,Limits.DEFAULT));
+        var shifted=Models.move(d,spec.ox()+1,spec.oy(),spec.oz(),"move",()->false,Limits.DEFAULT);
+        var otherDraft=new Studio.Draft("other",shifted.spec(),shifted.plan(),base,"");
+        for(String op:List.of("union","intersect","subtract","overwrite","replace")) {
+            var merged=Models.combine(d,otherDraft,op,()->false,Limits.DEFAULT);
+            int prior=-1;
+            for(var c:merged.plan().cells()) {
+                int index=Plan.index(merged.spec(),c);
+                assert index>prior;
+                prior=index;
+            }
+        }
         assert reopened.lookup(spec).equals(d);
         assert reopened.list().equals(d.id());
         assert new Studio(base,owner,UUID.randomUUID(),"overworld").list().isEmpty();

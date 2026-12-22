@@ -102,36 +102,53 @@ final class Models {
             Math.max(p.oy()+p.sy(),q.oy()+q.sy())-y,Math.max(p.oz()+p.sz(),q.oz()+q.sz())-z,g,
             op+" "+a.id()+" "+b.id());
         s.check(limits);
-        var pairs=new TreeMap<Integer,Plan.Cell[]>();
-        for(int i=0;i<2;i++) for(var c:(i==0?a:b).plan().cells())
-            pairs.computeIfAbsent(((c.y()-y)*s.sz()+c.z()-z)*s.sx()+c.x()-x,k->new Plan.Cell[2])[i]=c;
-        var cells=new ArrayList<Plan.Cell>(pairs.size());
-        long voxels=0; int count=0, len=g*g*g;
+        // Each draft already uses Y/Z/X order. Walk both lists instead of building a
+        // second spatial index with a map node and array for every occupied position.
+        var lhs=a.plan().cells();
+        var rhs=b.plan().cells();
+        var cells=new ArrayList<Plan.Cell>(Math.max(lhs.size(),rhs.size()));
+        long voxels=0,cost=0; int count=0, len=g*g*g;
         Set<String> palette=new HashSet<>();
         short[] rightBuf=null;
-        for(var pair:pairs.values()) {
+        int iLeft=0,iRight=0;
+        while(iLeft<lhs.size()||iRight<rhs.size()) {
             if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+            int li=iLeft<lhs.size()?Plan.index(s,lhs.get(iLeft)):Integer.MAX_VALUE;
+            int ri=iRight<rhs.size()?Plan.index(s,rhs.get(iRight)):Integer.MAX_VALUE;
+            var first=li<=ri?lhs.get(iLeft++):null;
+            var second=ri<=li?rhs.get(iRight++):null;
             Plan.Cell combined;
-            if(pair[1]==null) {
-                combined=op.equals("intersect")?null:rescale(pair[0],g);
-            } else if(pair[0]==null) {
-                combined=(op.equals("append")||op.equals("union")||op.equals("overwrite"))?rescale(pair[1],g):null;
-            } else if(op.equals("append")&&(pair[0].inclined()||pair[1].inclined())) {
-                combined=Fragments.join(pair[0],pair[1],g,limits);
+            if(second==null) {
+                combined=op.equals("intersect")?null:rescale(first,g);
+            } else if(first==null) {
+                combined=(op.equals("append")||op.equals("union")||op.equals("overwrite"))?rescale(second,g):null;
+            } else if(first.equals(second) && !op.equals("append")) {
+                combined=op.equals("subtract")?null:rescale(first,g);
+            } else if(first.full() && (op.equals("union")||op.equals("append"))) {
+                if(op.equals("append")) throw new IllegalArgumentException("Drafts overlap");
+                combined=rescale(first,g);
+            } else if(second.full() && !op.equals("append") && !op.equals("replace") && !op.equals("union")) {
+                combined=switch(op) {
+                    case "intersect" -> rescale(first,g);
+                    case "overwrite" -> rescale(second,g);
+                    default -> null;
+                };
+            } else if(op.equals("append")&&(first.inclined()||second.inclined())) {
+                combined=Fragments.join(first,second,g,limits);
             } else {
-                var c=pair[0];
+                var c=first;
                 var matToId=new HashMap<String,Short>();
                 var names=new ArrayList<String>();
                 names.add(null);
                 short[] left=Plan.scratch(len);
                 if(rightBuf==null) rightBuf=new short[len]; else Arrays.fill(rightBuf,(short)0);
-                for(var e:pair[0].parts().entrySet()) {
+                for(var e:first.parts().entrySet()) {
                     short id=matToId.computeIfAbsent(e.getKey(),k->{ names.add(k); return (short)(names.size()-1); });
-                    for(var box:e.getValue()) Volumes.paint(left,g,pair[0].grid(),box,id);
+                    for(var box:e.getValue()) Volumes.paint(left,g,first.grid(),box,id);
                 }
-                for(var e:pair[1].parts().entrySet()) {
+                for(var e:second.parts().entrySet()) {
                     short id=matToId.computeIfAbsent(e.getKey(),k->{ names.add(k); return (short)(names.size()-1); });
-                    for(var box:e.getValue()) Volumes.paint(rightBuf,g,pair[1].grid(),box,id);
+                    for(var box:e.getValue()) Volumes.paint(rightBuf,g,second.grid(),box,id);
                 }
                 for(int i=0;i<len;i++) {
                     short l=left[i], r=rightBuf[i];
@@ -150,6 +167,7 @@ final class Models {
             if(combined!=null) {
                 palette.addAll(combined.parts().keySet());
                 if((count+=combined.boxes())>limits.boxes||palette.size()>limits.materials) throw new IllegalArgumentException("Combined plan too large");
+                limits.checkCounts(count,cost+=Limits.cost(combined));
                 voxels+=combined.voxels(); cells.add(combined);
             }
         }
