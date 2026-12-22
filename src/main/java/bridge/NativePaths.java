@@ -4,6 +4,11 @@ import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.fml.loading.FMLEnvironment;
+import team.creative.creativecore.common.util.math.base.Axis;
+import team.creative.littletiles.common.placement.shape.config.InterpolationAxisThicknessConfig;
+import team.creative.littletiles.common.placement.shape.type.LittleShapeCurveWall;
 import team.creative.creativecore.common.util.math.base.Facing;
 import team.creative.littletiles.client.tool.shaper.ShapePosition;
 import team.creative.littletiles.client.tool.shaper.ShapeSelection;
@@ -51,6 +56,43 @@ final class NativePaths {
         }
     }
 
+    private static final class Wall extends LittleShapeCurveWall {
+        LittleBoxesSimple sample(Selection selection,Design.CurveWall a,Axis axis) {
+            var cfg=new InterpolationAxisThicknessConfig();
+            cfg.axis=axis;
+            cfg.interpolation=interpolation(a.interpolation());
+            cfg.thickness=a.thickness();
+            var output=new LittleBoxesSimple(selection.pos,selection.grid);
+            super.build(output,selection,cfg);
+            return output;
+        }
+    }
+
+    // On a physical dedicated server Forge strips ShapeSelection.getOverallBox.
+    // Reuse the native 3D sampler in the 2D drawing plane, then extrude its samples.
+    static Models.Design wall(Design.CurveWall a,Limits limits,BooleanSupplier stop,boolean dedicated) {
+        Axis axis;
+        try { axis=Axis.valueOf(a.axis().toUpperCase(Locale.ROOT)); }
+        catch(IllegalArgumentException e) { throw new IllegalArgumentException("Wall axis must be x, y or z"); }
+        int flat=axis.ordinal();
+        validate(a,limits,flat,stop);
+        LittleBoxesSimple raw;
+        if(dedicated) {
+            int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE;
+            for(int i=flat;i<a.points().size();i+=3) {
+                min=Math.min(min,a.points().get(i));
+                max=Math.max(max,a.points().get(i));
+            }
+            raw=new Curve().sample(selection(a,flat),a.interpolation(),1);
+            for(var box:raw) {
+                box.setMin(axis,min);
+                box.setMax(axis,max+1);
+                box.growCentered(a.thickness()-1);
+            }
+        } else raw=new Wall().sample(selection(a,-1),a,axis);
+        return raster(a,limits,stop,raw);
+    }
+
     static ShapeInterpolation interpolation(String mode) {
         try { return ShapeInterpolation.valueOf(mode.toUpperCase(Locale.ROOT)); }
         catch(IllegalArgumentException e) { throw new IllegalArgumentException("Use linear, cubic or hermite"); }
@@ -92,6 +134,8 @@ final class NativePaths {
     }
 
     static Models.Design generate(Input a,Limits limits,BooleanSupplier stop) {
+        if(a instanceof Design.CurveWall wall)
+            return wall(wall,limits,stop,FMLEnvironment.dist==Dist.DEDICATED_SERVER);
         validate(a,limits,-1,stop);
         var curve=(Design.Curve)a;
         var raw=new Curve().sample(selection(a,-1),curve.interpolation(),a.thickness());

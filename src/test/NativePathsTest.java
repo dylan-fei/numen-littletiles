@@ -57,6 +57,29 @@ final class NativePathsTest {
             assert studio.load(saved.id()).plan().equals(d.plan());
             System.out.println("Native "+mode+" curve: "+p.size()+" microcells, "+d.plan().boxes()+" boxes");
         }
+        assert docs.contains("field curve_wall fun"):docs;
+        for(var axis:team.creative.creativecore.common.util.math.base.Axis.values()) {
+            for(var mode:LittleShapeCurve.ShapeInterpolation.values()) {
+                for(int thickness:new int[]{1,2,3}) {
+                    var a=new Design.CurveWall(20,-11,57,8,"oak_planks",path,axis.name(),mode.name(),thickness);
+                    var cfg=new InterpolationAxisThicknessConfig();
+                    cfg.axis=axis;
+                    cfg.interpolation=mode;
+                    cfg.thickness=thickness;
+                    var nativeWall=new LittleShapeCurveWall().build(NativePaths.selection(a,-1),cfg);
+                    var d=draft(a);
+                    assert pixels(a,d).equals(nativePixels(nativeWall)):a;
+                    var server=NativePaths.wall(a,Limits.DEFAULT,()->false,true);
+                    assert d.equals(server):"Server wall mismatch "+a;
+                }
+            }
+        }
+        var wall=new Design.CurveWall(0,80,0,16,"stone",List.of(0,0,0,32,0,20,64,47,0),"y","cubic",1);
+        var d=draft(wall);
+        assert d.spec().oy()==80 && d.spec().sy()==3 && d.plan().voxels()%48==0;
+        BridgeTest.rejects(()->draft(new Design.CurveWall(0,0,0,16,"stone",List.of(0,0,0,0,24,0),"y","linear",1)));
+        BridgeTest.rejects(()->draft(new Design.CurveWall(0,0,0,16,"stone",path,"w","linear",1)));
+        System.out.println("Native walls: all axes, interpolation and thickness cases agree with the headless path");
         var line=new Design.Curve(0,0,0,16,"stone",List.of(0,0,0,31,0,0),"linear",1);
         assert draft(line).plan().voxels()==32;
         BridgeTest.rejects(()->draft(new Design.Curve(0,0,0,8,"stone",List.of(1,2,3),"linear",1)));

@@ -16,6 +16,16 @@ public final class Design {
         return Job.of(new Construction.Order(call,args));
     }
 
+    public record CurveWall(int x,int y,int z,int grid,String material,
+                            @Doc("XYZ microcell offsets. Min and max along the wall axis set its inclusive span.") List<Integer> points,
+                            @Doc("Extrusion axis x, y or z") String axis,
+                            @Doc("linear, cubic, hermite") String interpolation,int thickness) implements NativePaths.Input {}
+    @Fn(name="curve_wall",value="Draft a native curve wall. The other two axes describe its path. Thickness expands the full shape in microcells.")
+    @Example("littletiles.design.curve_wall(0,80,0,16,'stone',{0,0,0,32,0,20,64,47,0},'y','cubic',1)")
+    public static Job<Bridge.Report> curveWall(ServerCall call,CurveWall args) {
+        return Job.of(new Construction.Order(call,args));
+    }
+
     public record Vertices(int x,int y,int z,int grid,String material,List<Integer> xyz) {}
     @Fn("Deform a cell using 8 XYZ triples in grid units. Bottom then top, each NW NE SE SW.")
     public static Job<Bridge.Report> deform(ServerCall call,Vertices args) {
