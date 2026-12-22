@@ -136,7 +136,11 @@ final class Construction implements Task {
             return;
         }
         if(order.edit instanceof Scene.Patch a) {
-            prepare(Region.patch(studio,a,()->cancelled));
+            if(a.id().startsWith("p-")) {
+                projects=new ProjectFiles(studio);
+                builder=projects.new Builder(1);
+                opening=builder.patch(a);
+            } else prepare(Region.patch(studio,a,()->cancelled));
             return;
         }
         if(order.edit instanceof Scene.Output a) {

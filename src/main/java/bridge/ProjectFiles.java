@@ -210,6 +210,39 @@ final class ProjectFiles {
             pending.push(new Slot(children[1],null)); pending.push(new Slot(children[0],null));
         }
 
+        // Reuse immutable partitions outside the edit, even when their bounding boxes overlap.
+        // Only occupied cells in the replacement volume are dropped from the parent.
+        CompletableFuture<Index> patch(Scene.Patch patch) {
+            return Workers.async(()->Studio.io(()->{
+                var source=open(patch.id().substring(2));
+                whole=source.bounds();
+                var region=Region.bounds(whole,patch,limits);
+                init();
+                pending.push(new Slot(region,null));
+                return source;
+            })).thenCompose(source->{
+                CompletableFuture<Void> chain=CompletableFuture.completedFuture(null);
+                for(String id:source.ids()) {
+                    chain=chain.thenCompose(v->Workers.async(()->Studio.io(()->{
+                        check();
+                        return parts.load(id);
+                    }))).thenCompose(d->{
+                        var r=pending.getFirst().spec();
+                        if(!overlaps(d.spec(),r)) return CompletableFuture.completedFuture(d);
+                        var kept=new ArrayList<Plan.Cell>();
+                        int count=0; long volume=0;
+                        for(var c:d.plan().cells()) if(!Region.inside(r,c)) {
+                            kept.add(c); count+=c.boxes(); volume+=c.voxels();
+                        }
+                        if(kept.size()==d.plan().cells().size()) return CompletableFuture.completedFuture(d);
+                        if(kept.isEmpty()) return CompletableFuture.completedFuture(null);
+                        return parts.save(d.spec(),new Plan(List.copyOf(kept),volume,count));
+                    }).thenCompose(this::include);
+                }
+                return chain.thenCompose(v->{ next(); return result; });
+            });
+        }
+
         CompletableFuture<Index> assemble(String input) {
             return Workers.async(()->Studio.io(()->{
                 String[] refs=input.strip().split("[,\\s]+");

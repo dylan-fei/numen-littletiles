@@ -6,7 +6,7 @@ import java.util.function.BooleanSupplier;
 
 /** Sample a replacement in the original coordinate system. Never regenerate unaffected rules. */
 final class Region {
-    private static boolean inside(Plan.Spec r,Plan.Cell c) {
+    static boolean inside(Plan.Spec r,Plan.Cell c) {
         return c.x()>=r.ox() && c.x()<r.ox()+r.sx() && c.y()>=r.oy() && c.y()<r.oy()+r.sy() &&
             c.z()>=r.oz() && c.z()<r.oz()+r.sz();
     }

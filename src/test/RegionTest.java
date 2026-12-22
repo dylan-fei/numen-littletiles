@@ -17,6 +17,14 @@ final class RegionTest {
             assert Files.mismatch(expected,edited.dir().resolve(Preview.ListHolder.VIEWS[i]+".png"))==-1:"dirty region view "+i;
         }
         assert s.load(start.id()).plan().equals(plan);
+        var small=new Studio(s.base,UUID.randomUUID(),UUID.randomUUID(),"small",ProjectTest.settings("maxBlocks","32"));
+        var projects=new ProjectFiles(small);
+        var original=projects.new Builder().stage(spec).get();
+        var p=projects.new Builder().patch(new Scene.Patch("p-"+original.id(),-1,3,1,2,2,2,patch.rules())).get();
+        assert p.voxels()==edited.plan().voxels() && p.boxes()==edited.plan().boxes();
+        assert original.ids().stream().anyMatch(p.ids()::contains);
+        for(String view:Preview.ListHolder.VIEWS)
+            assert Files.mismatch(p.dir().resolve(view+".png"),edited.dir().resolve(view+".png"))==-1;
         System.out.println("Region replacement: all four incremental previews match full renders");
     }
 }
