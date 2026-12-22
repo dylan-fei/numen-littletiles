@@ -90,10 +90,10 @@ public class BridgeTest {
         assert messages.size()==1;
         skill.deliver(b,1,3,"",messages::add);
         skill.deliver(a,1,4,"",messages::add);
-        assert messages.size()==2 && messages.stream().allMatch(guide::contains);
+        assert messages.size()==2 && messages.getFirst().equals(messages.getLast());
         DeliveryTest.run();
-        String body = messages.getFirst();
-        assert body.startsWith("# LittleTiles") && body.contains("f.preview") && body.contains("workspace.commit");
+        String body = DisclosureTest.run(messages.getFirst(),guide);
+        assert body.contains("f.preview");
         var parts = java.util.regex.Pattern.compile("\"([^\"]+)\"").matcher(body);
         StringBuilder example = new StringBuilder();
         while (parts.find()) example.append(parts.group(1));

@@ -16,12 +16,12 @@ import java.util.concurrent.CompletableFuture;
 import net.neoforged.fml.loading.FMLPaths;
 import java.util.function.Consumer;
 
-/** Share one bundled document between the skill library, API guide and Lua receipts. */
+/** The first event uses only the safety and discovery preamble of the bundled skill. */
 final class BuildingSkill {
     static final String NAME = "littletiles-building";
     static final String EVENT = "littletiles_building_skill";
     private final NumenApi api;
-    private final String body;
+    private final String introduction;
     // ServerCall exposes a companion, not a transport session ID. Use the companion's
     // lifetime and its owner's current login, without retaining disconnected players.
     private record Receipt(int login, long sequence, String fingerprint) {}
@@ -37,12 +37,13 @@ final class BuildingSkill {
             SkillInfo skill = SkillRegistry.read(new Library.Entry(id, NAME, item, true, Provenance.NONE));
             if (skill == null || !NAME.equals(skill.name()) || skill.content().isBlank())
                 throw new IllegalStateException("Invalid LittleTiles skill");
-            body = skill.content().strip();
+            introduction = skill.content().strip().split("(?m)^## ", 2)[0].strip();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         api.bundleContent(root);
-        api.guide(body);
+        // ApiSearch already appends the names of every group and function.
+        api.guide("LittleTiles · Skill littletiles-building 按任务查示例。只查参数用 select:littletiles.design.curve 等精确名称。先预览，获准后再写入。");
         api.registerEventType(EVENT, false);
     }
 
@@ -78,7 +79,7 @@ final class BuildingSkill {
         // Worker availability fluctuates with load, even if every setting stays unchanged.
         String fingerprint=status.replaceFirst(" 当前线程预算=[0-9]+", "");
         if(previous==null || previous.login!=login)
-            send.accept(status.isEmpty()?body:status+"\n"+body);
+            send.accept(status.isEmpty()?introduction:status+"\n"+introduction);
         else if(!previous.fingerprint.equals(fingerprint)) {
             // Keep grid maps together even when the capacity list contains spaces.
             String boundary=" (?=[^0-9 =,{}][^ =,{}]*=)";
