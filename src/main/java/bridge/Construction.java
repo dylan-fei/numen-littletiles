@@ -174,7 +174,7 @@ final class Construction implements Task {
                 if(!order.mode.equals("list")) {
                     int plans=order.edit instanceof Scene.Revise||order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
                         order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
-                    reservation=Resources.reserve(player.getUUID(),limits,order.project&&order.mode.equals("stage"),plans);
+                    reservation=Resources.reserve(player.getUUID(),limits,order.spec!=null&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
                         if(order.mode.equals("inspect")||preview||order.edit instanceof Scene.Find||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
                             throw new IllegalStateException("Geometry budget busy. Retry after the current task.");
@@ -199,7 +199,22 @@ final class Construction implements Task {
                 prepare(Workers.async(()->Studio.io(()->projects.preflight(index))));
             }
             if(!loading.isDone()) return TaskState.RUNNING;
-            var prepared=loading.getNow(null);
+            Prepared prepared;
+            try { prepared=loading.getNow(null); }
+            catch(CompletionException ex) {
+                Throwable root=ex;
+                while(root instanceof CompletionException && root.getCause()!=null) root=root.getCause();
+                if(!(root instanceof Limits.PartitionFull) || order.project || order.spec==null ||
+                    !order.mode.equals("stage") || builder!=null) throw ex;
+                // The caller sees a single workspace handle. The retry keeps the original model center.
+                if(batch!=null) batch.cancel();
+                batch=null; loading=null;
+                projects=new ProjectFiles(studio);
+                builder=projects.new Builder(reservation.width);
+                phase="streaming oversized draft";
+                opening=builder.stage(order.spec);
+                return TaskState.RUNNING;
+            }
             if(prepared.draft==null) {
                 result=TaskResult.ok("Workspace index",new Bridge.Report(0,0,0,-1,0,"",studio.relative(studio.root),prepared.listing));
                 return finish(player,TaskState.SUCCESS);
@@ -337,7 +352,10 @@ final class Construction implements Task {
         }
     }
     private TaskState projectSuccess(NumenPlayer p) {
-        result=TaskResult.ok("LittleTiles project "+index.id()+" changed="+previous,index.report(studio,previous));
+        var report=index.report(studio,previous);
+        if(!order.project) report=new Bridge.Report(report.blocks(),report.voxels(),report.boxes(),-1,0,
+            "p-"+report.id(),report.folder(),"Streamed workspace. Use workspace.inspect or workspace.commit. "+report.details());
+        result=TaskResult.ok("LittleTiles project "+index.id()+" changed="+previous,report);
         return finish(p,TaskState.SUCCESS);
     }
     private boolean allowed(List<com.dwinovo.numen.api.permission.Action> actions) {

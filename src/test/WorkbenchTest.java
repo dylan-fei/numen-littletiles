@@ -12,6 +12,13 @@ public final class WorkbenchTest {
         Workers.configure(limits.workers);
         var studio=new Studio(Files.createTempDirectory(Path.of("build"),"workbench-"),UUID.randomUUID(),UUID.randomUUID(),"offline",limits);
         run(studio,n,32,"stone=1");
+        var large=new Plan.Spec(-64,0,-64,n,n,n,16,"gold_block=box(10,126,10);quartz_block=shell(.25,sphere(49));deepslate_tiles=y < -63");
+        var projects=new ProjectFiles(studio);
+        var index=projects.new Builder().stage(large).get(180,TimeUnit.SECONDS);
+        assert index.ids().size()>1 && index.blocks()==78576 && index.voxels()==149417560L && index.boxes()==2985078;
+        assert projects.preflight(index)!=null;
+        System.out.println("Unified streamed 128-cube "+index.ids().size()+" parts, "+index.boxes()+" boxes");
+        Files.copy(index.dir().resolve("front.png"),Path.of("build/large.png"),StandardCopyOption.REPLACE_EXISTING);
         run(studio,n,16,"gold_block=box(10,126,10);quartz_block=shell(.25,sphere(28));deepslate_tiles=y < -63");
     }
     static void run(Studio studio,int n,int g,String formula) throws Exception {

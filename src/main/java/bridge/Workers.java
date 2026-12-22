@@ -80,12 +80,15 @@ final class Workers {
             this(spec,spec,Limits.DEFAULT);
         }
         Batch(Plan.Spec spec,Plan.Spec whole,Limits limits) {
+            this(spec,whole,limits,null);
+        }
+        Batch(Plan.Spec spec,Plan.Spec whole,Limits limits,List<Plan.Rule> compiled) {
             this.spec=spec;
             this.whole=whole;
             this.limits=limits;
             // Every continuation doing geometry is scheduled explicitly, even for already completed futures.
             future=async(()->{
-                rules=Plan.compile(spec,limits);
+                rules=compiled==null?Plan.compile(spec,limits):compiled;
                 results=new Plan.Cell[spec.volume()];
                 int g=spec.grid();
                 stride=Math.clamp(32768/(g*g*g),spec.volume()>8192?128:1,256);

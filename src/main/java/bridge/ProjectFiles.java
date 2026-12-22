@@ -122,6 +122,7 @@ final class ProjectFiles {
         volatile int finished;
         private long blocks,voxels,boxes;
         private Preview[] frames;
+        private List<Plan.Rule> compiled;
 
         void cancel() {
             cancelled=true;
@@ -143,7 +144,8 @@ final class ProjectFiles {
             return result;
         }
         private CompletableFuture<Studio.Draft> launch(Plan.Spec s) {
-            var batch=new Workers.Batch(s,whole,limits);
+            if(compiled==null) compiled=Plan.compile(s,limits);
+            var batch=new Workers.Batch(s,whole,limits,compiled);
             active.add(batch);
             batch.paused=paused;
             if(cancelled) batch.cancel();
@@ -165,7 +167,12 @@ final class ProjectFiles {
                 check();
                 var item=pending.pop();
                 if(item.work!=null) { staged.add(item); continue; }
-                try { item.spec.check(limits); }
+                try {
+                    item.spec.check(limits);
+                    // Avoid filling the budget and then throwing away a large dense partition.
+                    if(item.spec.volume()>Math.max(4096,limits.memory/1024))
+                        throw new Limits.PartitionFull("Split dense work early");
+                }
                 catch(Limits.PartitionFull full) { split(item.spec,full); continue; }
                 staged.add(new Slot(item.spec,launch(item.spec)));
                 occupied++;
