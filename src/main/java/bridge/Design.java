@@ -7,6 +7,15 @@ import java.util.function.BooleanSupplier;
 
 /** Named references resolve to immutable draft IDs at composition time. */
 public final class Design {
+    public record Curve(int x,int y,int z,int grid,String material,
+                        @Doc("Flat XYZ triples in microcells relative to the world anchor") List<Integer> points,
+                        @Doc("linear, cubic, hermite") String interpolation,int thickness) implements NativePaths.Input {}
+    @Fn("Draft a native LittleTiles curve through control points. Thickness in microcells, 1..grid.")
+    @Example("littletiles.design.curve(0,80,0,16,'quartz_block',{0,0,0,32,24,8,64,0,0},'hermite',2)")
+    public static Job<Bridge.Report> curve(ServerCall call,Curve args) {
+        return Job.of(new Construction.Order(call,args));
+    }
+
     public record Vertices(int x,int y,int z,int grid,String material,List<Integer> xyz) {}
     @Fn("Deform a cell using 8 XYZ triples in grid units. Bottom then top, each NW NE SE SW.")
     public static Job<Bridge.Report> deform(ServerCall call,Vertices args) {

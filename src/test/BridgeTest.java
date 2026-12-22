@@ -124,6 +124,7 @@ public class BridgeTest {
         QualityTest.run();
         JournalTest.run();
         DeltaTest.run();
+        NativePathsTest.run();
         ProjectTest.run();
     }
 }

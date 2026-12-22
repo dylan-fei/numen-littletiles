@@ -105,6 +105,11 @@ final class Construction implements Task {
     }
 
     private void begin() {
+        if(order.edit instanceof NativePaths.Input path) {
+            if(!limits.grids(Bridge.availableGrids()).contains(path.grid()))
+                throw new IllegalArgumentException("Grid unavailable. Check formula.grids()");
+            Site.material(NativePaths.material(path));
+        }
         phase="loading";
         if(order.project) projects=new ProjectFiles(studio);
         if(order.mode.equals("list")) {
@@ -168,6 +173,7 @@ final class Construction implements Task {
         if(order.edit!=null) {
             phase="editing";
             ready=Workers.async(()->Studio.io(()->switch(order.edit) {
+                case NativePaths.Input path -> NativePaths.generate(path,limits,()->cancelled);
                 case Workspace.Edit e -> Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled,limits);
                 case Workspace.Transform t -> Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled,limits);
                 case Scene.Mesh m -> MeshIO.read(studio,m.file(),m.x(),m.y(),m.z(),m.span(),m.grid(),m.material(),()->cancelled);
