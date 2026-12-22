@@ -36,11 +36,11 @@ public final class Bridge {
                           @Doc("Microcells per block edge") int grid,
                           @Doc("Ordered material=condition rules, e.g. gold_block=r<0.2;glass=r<0.48") String rules) {}
 
-    public record Report(@Doc("Nonempty blocks") long blocks, @Doc("Filled samples") long voxels,
-                         @Doc("Merged cuboids") long boxes, @Doc("Unavailable targets, -1 if not checked") int blocked,
-                         @Doc("Number placed") long placed, @Doc("Immutable draft ID") String id,
-                         @Doc("Folder with front.png, back.png, top.png and elevation.png") String folder,
-                         @Doc("Summary or progress. Use workspace.inspect(id) for the material breakdown and silhouette.") String details) {}
+    // Numen includes this type in every function lookup that returns a report.
+    public record Report(@Doc("Nonempty") long blocks, @Doc("Filled microcells") long voxels,
+                         @Doc("Merged cuboids") long boxes, @Doc("-1 if unchecked") int blocked,
+                         long placed, @Doc("Draft or project ID") String id,
+                         @Doc("PNG previews") String folder, @Doc("Summary, status or path") String details) {}
 
     static String summary(String mode,Studio.Draft draft) {
         return mode.equals("inspect") ? "\n"+draft.summary() : "";

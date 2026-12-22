@@ -14,7 +14,17 @@ NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑
 
 ## 快速开始
 
-使用同一个伙伴，先在 Numen ApiSearch 查询 `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`，使用 Lua 执行 `print(littletiles.formula.limits())` 查看生效限制，再使用 `print(littletiles.formula.grids())`。模组随包提供 [Agent 技能](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md)。按伙伴实体和主人登录状态首次发送完整指南，后续只推送变化的设置。仅重连 MCP 不重发。
+全程使用同一伙伴、世界和维度。先在 Numen ApiSearch 精确查询 `select:littletiles.workspace.stage`。每个伙伴在主人本次登录后首次调用桥接接口时收到简短提示和关键限制，后续事件只推送设置差异。主动调用 `formula.limits()` 时，事件不重复发送已返回的配置。仅重连 MCP 不会重置推送状态。
+
+| 需要的信息 | 查询方式 |
+|---|---|
+| 单个函数的参数 | ApiSearch `select:littletiles.design.curve` |
+| 按任务找示例 | Skill `{"skill":"littletiles-building"}` 查看[主题索引](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) |
+| 直接读一个主题 | Skill `{"skill":"littletiles-building","file":"paths.md"}` 查看[原生曲线](src/main/resources/numen/skills/littletiles/littletiles-building/paths.md) |
+| 一整组函数签名 | ApiSearch `select:littletiles.design` |
+| 所有组名与函数名 | ApiSearch `select:littletiles` |
+
+通过 MCP 调用时照常传入伙伴参数。组和插件目录由 Numen 自动生成。伙伴未挂载技能时，仍可按函数名查参数。只查网格用 `print(littletiles.formula.grids())`，查完整配置和各精度实际容量用 `print(littletiles.formula.limits())`。
 
 下面的例子只生成草稿。选择目标最小角和受支持的精度。
 
@@ -36,7 +46,7 @@ print(w.commit(id, "keep"))
 
 ## 场景工作台
 
-用 ApiSearch 查询 `select:littletiles.scene`。从[天文台示例](examples/observatory.lua)开始，128×128×128 指世界整格数，微格精度另选。一次创建统一坐标系的完整草稿，检查后再提交。
+需要自定义视角时用 ApiSearch 查询 `select:littletiles.scene.camera`。从[天文台示例](examples/observatory.lua)开始，128×128×128 指世界整格数，微格精度另选。一次创建统一坐标系的完整草稿，检查后再提交。
 
 | littletiles.scene 接口 | 用途 |
 |---|---|

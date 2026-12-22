@@ -32,7 +32,8 @@ final class DisclosureTest {
             String path=links.group(1);
             String page=skills.readSupportFile(BuildingSkill.NAME,path);
             assert page.startsWith("# ") && page.length()<1000:path;
-            assert pages.put(path,page)==null;
+            assert !pages.containsKey(path);
+            pages.put(path,page);
         }
         assert pages.size()==9:pages.keySet();
         assert pages.get("paths.md").contains("design.catenary") && !pages.get("paths.md").contains("import_mesh");
@@ -53,8 +54,11 @@ final class DisclosureTest {
             }
         }
         assert count==63:count;
+        String stage=ApiSearch.search("select:littletiles.workspace.stage",1,null);
+        assert stage.contains("field blocked integer") && stage.contains("-1 if unchecked") && stage.contains("field placed integer");
+        assert stage.length()<1100:stage;
         System.out.println("Disclosure: "+count+" exact lookups, "+pages.size()+" pages. Characters: intro="
-            +intro.length()+" index="+index.length()+" namespace="+guide.length());
+            +intro.length()+" index="+index.length()+" namespace="+guide.length()+" stage="+stage.length());
         return pages.get("formula.md");
     }
 }

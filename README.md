@@ -14,12 +14,17 @@ Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 or later in
 
 ## Start with a preview
 
-Use the same companion, world and dimension throughout the workflow. Query Numen ApiSearch with `select:littletiles,littletiles.formula,littletiles.workspace,littletiles.project`. The first SDK call for a companion and owner login sends the [building skill](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) and effective limits as a non-urgent event. Later calls send changed settings only. Reconnecting MCP without logging out does not reset this state. Read settings directly before choosing a grid.
+Use the same companion, world and dimension throughout. With Numen ApiSearch, start with `select:littletiles.workspace.stage` for the exact signature. The first bridge API call for each companion and owner login sends a short introduction and key limits. Subsequent events report changed settings only. An explicit `formula.limits()` query already returns full settings, so its event skips those values. Reconnecting MCP alone does not reset delivery.
 
-```lua
-print(littletiles.formula.limits())
-print(littletiles.formula.grids())
-```
+| Need | Request |
+|---|---|
+| A single function | ApiSearch `select:littletiles.design.curve` |
+| Examples by task | Skill `{"skill":"littletiles-building"}` for the [topic index](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) |
+| One topic directly | Skill `{"skill":"littletiles-building","file":"paths.md"}` for [native curves](src/main/resources/numen/skills/littletiles/littletiles-building/paths.md) |
+| A whole group | ApiSearch `select:littletiles.design` |
+| All group and function names | ApiSearch `select:littletiles` |
+
+Pass your companion as usual when using MCP. Numen generates group and namespace listings. Exact function queries work even if the companion has no mounted skill. For grid choices alone, use `print(littletiles.formula.grids())`. For all limits and effective grid capacities, run `print(littletiles.formula.limits())`.
 
 Choose an empty site and an enabled grid. The following example saves a draft without modifying the world.
 
@@ -37,7 +42,7 @@ print(littletiles.workspace.commit("REVIEWED_DRAFT_ID","keep"))
 
 ## Scene workbench
 
-Use ApiSearch with `select:littletiles.scene`. Work on saved IDs. Inspect a change before issuing another world operation. The [128-cube observatory](examples/observatory.lua) is one Lua design in one coordinate frame. Its 128-block width, height and depth are independent of the microcell grid.
+For a camera view, query `select:littletiles.scene.camera` in ApiSearch. Work on saved IDs. Inspect a change before issuing another world operation. The [128-cube observatory](examples/observatory.lua) is one Lua design in one coordinate frame. Its 128-block width, height and depth are independent of the microcell grid.
 
 | Call under littletiles.scene | Behavior |
 |---|---|
