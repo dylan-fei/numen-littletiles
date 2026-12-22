@@ -9,16 +9,20 @@ final class Curves {
 
     static boolean known(String name) {
         return switch(name) {
-            case "bezier","sweep","loft","rings","radial","path","gradient" -> true;
+            case "bezier","sweep","loft","rings","radial","path","gradient","bspline","scatter","surface","hyperboloid" -> true;
             default -> false;
         };
     }
 
     static Node make(String name,List<Node> args) {
-        boolean array=name.equals("radial") || name.equals("path") || name.equals("gradient");
+        boolean array=name.equals("scatter") || name.equals("surface") || name.equals("radial") || name.equals("path") || name.equals("gradient");
         int n=args.size()-(array?1:0);
         boolean valid=switch(name) {
             case "bezier" -> n==13;
+            case "bspline" -> n>=13 && (n-1)%3==0;
+            case "scatter" -> n==5;
+            case "surface" -> n==2;
+            case "hyperboloid" -> n==3;
             case "sweep","path" -> n>=7 && (n-1)%3==0;
             case "loft" -> n>=6 && n%3==0;
             case "rings","gradient" -> n==6;
@@ -31,6 +35,33 @@ final class Curves {
             if(!(args.get(i) instanceof Expression.Constant c) || Math.abs(c.value())>1e6)
                 throw new IllegalArgumentException(name+" needs constant coordinates within ±1000000");
             a[i]=c.value();
+        }
+        if(name.equals("hyperboloid")) {
+            positive(a[0]); positive(a[1]); positive(a[2]);
+            double ratio=a[1]/a[0],slope=2*Math.sqrt(Math.max(0,ratio*ratio-1))*a[0]/a[2];
+            if(ratio<1||!Double.isFinite(slope)) throw new IllegalArgumentException("Rim must be wider than waist");
+            double correction=1/Math.hypot(1,slope);
+            return new Geometry.Solid((x,y,z)->Math.max(Math.abs(y)-a[2]/2,
+                (Math.hypot(x,z)-Math.hypot(a[0],slope*y))*correction));
+        }
+        if(name.equals("bspline")) {
+            positive(a[0]);
+            // Uniform cubic B-spline spans represented as equivalent cubic Bezier segments.
+            var points=new java.util.ArrayList<Double>();
+            points.add(a[0]);
+            for(int first=1;first+11<a.length;first+=3) {
+                double[] b=new double[13];
+                for(int k=0;k<3;k++) {
+                    double p=a[first+k],q=a[first+3+k],r=a[first+6+k],s=a[first+9+k];
+                    b[1+k]=(p+4*q+r)/6;
+                    b[4+k]=(2*q+r)/3;
+                    b[7+k]=(q+2*r)/3;
+                    b[10+k]=(q+4*r+s)/6;
+                }
+                double[] span=bezier(b);
+                for(int i=first==1?1:4;i<span.length;i++) points.add(span[i]);
+            }
+            return tube(points.stream().mapToDouble(Double::doubleValue).toArray(),a[0]);
         }
         if(name.equals("loft")) return loft(a);
         if(name.equals("bezier")||name.equals("sweep")) {
@@ -89,11 +120,42 @@ final class Curves {
     }
     private static Node tube(double[] a,double radius) {
         var lines=segments(a);
-        return new Geometry.Solid((x,y,z)->{
-            double d=Double.POSITIVE_INFINITY;
-            for(var line:lines) d=Math.min(d,line.distance2(x,y,z));
-            return Math.sqrt(d)-radius;
-        });
+        var tree=new Bounds(lines,0,lines.length);
+        return new Geometry.Solid((x,y,z)->Math.sqrt(tree.closest(x,y,z,Double.POSITIVE_INFINITY))-radius);
+    }
+
+    // Consecutive curve segments are spatially local. Reject whole spans by their AABB.
+    private static final class Bounds {
+        final Segment[] lines;
+        final int start,end;
+        final Bounds left,right;
+        double x0=Double.POSITIVE_INFINITY,y0=x0,z0=x0,x1=-x0,y1=-x0,z1=-x0;
+        Bounds(Segment[] lines,int start,int end) {
+            this.lines=lines; this.start=start; this.end=end;
+            for(int i=start;i<end;i++) {
+                var l=lines[i];
+                x0=Math.min(x0,l.x+Math.min(0,l.dx)); x1=Math.max(x1,l.x+Math.max(0,l.dx));
+                y0=Math.min(y0,l.y+Math.min(0,l.dy)); y1=Math.max(y1,l.y+Math.max(0,l.dy));
+                z0=Math.min(z0,l.z+Math.min(0,l.dz)); z1=Math.max(z1,l.z+Math.max(0,l.dz));
+            }
+            int mid=(start+end)/2;
+            left=end-start<=8?null:new Bounds(lines,start,mid);
+            right=left==null?null:new Bounds(lines,mid,end);
+        }
+        double lower(double x,double y,double z) {
+            double a=Math.max(0,Math.max(x0-x,x-x1)),b=Math.max(0,Math.max(y0-y,y-y1)),c=Math.max(0,Math.max(z0-z,z-z1));
+            return a*a+b*b+c*c;
+        }
+        double closest(double x,double y,double z,double best) {
+            if(left==null) {
+                for(int i=start;i<end;i++) best=Math.min(best,lines[i].distance2(x,y,z));
+                return best;
+            }
+            double l=left.lower(x,y,z),r=right.lower(x,y,z);
+            if(Math.min(l,r)<best) best=(l<=r?left:right).closest(x,y,z,best);
+            if(Math.max(l,r)<best) best=(l<=r?right:left).closest(x,y,z,best);
+            return best;
+        }
     }
 
     private static Node loft(double[] a) {
@@ -142,6 +204,20 @@ final class Curves {
     private static Node copies(String name,double[] a,int count,Geometry.Distance shape) {
         Copy[] copies=new Copy[count];
         switch(name) {
+            case "surface" -> {
+                positive(a[1]);
+                for(int i=0;i<count;i++) {
+                    double y=1-2*(i+.5)/count, r=a[1]*Math.sqrt(1-y*y);
+                    double angle=i*Math.PI*(3-Math.sqrt(5)),c=Math.cos(angle),s=Math.sin(angle);
+                    copies[i]=new Copy(r*c,y*a[1],r*s,c,s,1);
+                }
+            }
+            case "scatter" -> {
+                if(a[1]!=Math.rint(a[1])||a[2]<0||a[3]<0||a[4]<0)
+                    throw new IllegalArgumentException("Use an integer seed and nonnegative dimensions");
+                var rng=new java.util.SplittableRandom((long)a[1]);
+                for(int i=0;i<count;i++) copies[i]=new Copy((rng.nextDouble()-.5)*a[2],(rng.nextDouble()-.5)*a[3],(rng.nextDouble()-.5)*a[4],1,0,1);
+            }
             case "radial" -> {
                 positive(a[1]);
                 for(int i=0;i<count;i++) {

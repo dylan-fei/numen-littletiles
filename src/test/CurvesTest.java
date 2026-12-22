@@ -11,7 +11,11 @@ final class CurvesTest {
             "rings(3,1,.5,-1,1,.15)",
             "radial(4,1,box(.6,.3,.2))",
             "path(4,-1,0,0,0,0,0,0,2,0,sphere(.12))",
-            "gradient(3,.5,0,0,.5,1.5,sphere(.2))"
+            "gradient(3,.5,0,0,.5,1.5,sphere(.2))",
+            "bspline(.2,-2,1,0,-1,0,0,0,1,0,1,0,0,2,1,0)",
+            "hyperboloid(.5,1,3)",
+            "surface(16,1,sphere(.2))",
+            "scatter(12,42,3,0,3,box(.2,1,.2))"
         );
         var nodes=formulas.stream().map(Expression::compile).toList();
         assert nodes.get(0).at(0,.75,0)==1 && nodes.get(0).at(0,0,0)==0;
