@@ -119,6 +119,7 @@ public class BridgeTest {
         ExportTest.run();
         RegionTest.run();
         QualityTest.run();
+        JournalTest.run();
         ProjectTest.run();
     }
 }
