@@ -88,7 +88,7 @@ final class Workers {
                 rules=Plan.compile(spec,limits);
                 results=new Plan.Cell[spec.volume()];
                 int g=spec.grid();
-                stride=Math.clamp(32768/(g*g*g),1,64);
+                stride=Math.clamp(32768/(g*g*g),spec.volume()>8192?128:1,256);
                 return true;
             }).thenComposeAsync(ok->{
                 int lanes=Math.min(ceiling,(spec.volume()+stride-1)/stride);
@@ -122,15 +122,20 @@ final class Workers {
                         adapt();
                         int first=cursor.getAndAdd(stride);
                         if (first>=spec.volume()) { result.complete(null); return; }
-                        for (int i=first;i<Math.min(spec.volume(),first+stride);i++) {
+                        int end=Math.min(spec.volume(),first+stride);
+                        long allocated=0;
+                        int added=0;
+                        for (int i=first;i<end;i++) {
                             if (cancelled.get()) { result.complete(null); return; }
                             var c=Plan.render(spec,whole,rules,i,cancelled::get,limits);
                             if (c!=null) {
-                                limits.checkCounts(boxes.addAndGet(c.boxes()),bytes.addAndGet(Limits.cost(c)));
+                                added+=c.boxes(); allocated+=Limits.cost(c);
+                                limits.checkCounts(added,allocated);
                                 results[i]=c;
                             }
-                            completed.incrementAndGet();
                         }
+                        limits.checkCounts(boxes.addAndGet(added),bytes.addAndGet(allocated));
+                        completed.addAndGet(end-first);
                         enqueue();
                     } catch (Throwable ex) {
                         if (ex instanceof CancellationException && cancelled.get()) result.complete(null);

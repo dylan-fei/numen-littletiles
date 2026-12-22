@@ -23,6 +23,13 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         return buf;
     }
 
+    boolean uniform(Spec s) {
+        if(cells.size()!=(long)s.sx*s.sy*s.sz||cells.isEmpty()||!cells.getFirst().full()) return false;
+        var parts=cells.getFirst().parts;
+        for(Cell cell:cells) if(!cell.full()||!cell.parts.equals(parts)) return false;
+        return true;
+    }
+
     record Rule(String material, int grid, Expression.Node predicate) {}
     // Full cells share immutable geometry per worker. Only coordinates and command state are per-cell.
     private static final ThreadLocal<Map<String,Map<String,List<Box>>>> SOLIDS=ThreadLocal.withInitial(HashMap::new);

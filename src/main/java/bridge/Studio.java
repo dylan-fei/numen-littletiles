@@ -154,12 +154,14 @@ final class Studio {
             try(var out=new DataOutputStream(new BufferedOutputStream(new DigestOutputStream(
                 Files.newOutputStream(temp.resolve("model.bin")),sha),65536))) {
                 boolean slopes=plan.cells().stream().anyMatch(Plan.Cell::inclined);
-                out.writeUTF(slopes?"LT-STUDIO-4":"LT-STUDIO-1");
+                boolean packed=!slopes && plan.cells().size()>=8192 && plan.cells().stream().allMatch(Plan.Cell::full);
+                out.writeUTF(packed?"LT-STUDIO-3":slopes?"LT-STUDIO-4":"LT-STUDIO-1");
                 out.writeUTF(dimension);
                 for(int v:new int[]{s.ox(),s.oy(),s.oz(),s.sx(),s.sy(),s.sz(),s.grid()}) out.writeInt(v);
                 out.writeUTF(s.rules());
                 out.writeInt(plan.cells().size());
-                for(var cell:plan.cells()) {
+                if(packed) Packed.write(out,s,plan);
+                else for(var cell:plan.cells()) {
                     out.writeInt(cell.x()); out.writeInt(cell.y()); out.writeInt(cell.z());
                     out.writeInt(cell.grid()); out.writeInt(cell.parts().size());
                     for(var e:cell.parts().entrySet()) {
@@ -256,7 +258,7 @@ final class Studio {
         var digest=sha();
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
             String format=in.readUTF();
-            if(format.equals("LT-STUDIO-2") || format.equals("LT-STUDIO-4")) {
+            if(format.equals("LT-STUDIO-2") || format.equals("LT-STUDIO-4") || format.equals("LT-STUDIO-3")) {
                 var plan=load(id).plan();
                 return new PartCounts(plan.cells().size(),plan.voxels(),plan.boxes());
             }
@@ -276,6 +278,7 @@ final class Studio {
                 prev=index;
                 cellMats.clear();
                 int perCell=0;
+                boolean fullCell=false;
                 int cmdLen=60+Integer.toString(x).length()+Integer.toString(y).length()+Integer.toString(z).length()
                     +Integer.toString(g).length()+Math.max(0,m-1);
                 for(int j=0;j<m;j++) {
@@ -290,11 +293,12 @@ final class Studio {
                         int bx=in.readUnsignedByte(),by=in.readUnsignedByte(),bz=in.readUnsignedByte(),
                             bu=in.readUnsignedByte(),bv=in.readUnsignedByte(),bw=in.readUnsignedByte();
                         if(bx>=bu||by>=bv||bz>=bw||bu>g||bv>g||bw>g) throw new IOException("Invalid cuboid");
+                        fullCell=bx==0&&by==0&&bz==0&&bu==g&&bv==g&&bw==g;
                         voxels+=(long)(bu-bx)*(bv-by)*(bw-bz);
                         cmdLen+=12+(bx<10?1:2)+(by<10?1:2)+(bz<10?1:2)+(bu<10?1:2)+(bv<10?1:2)+(bw<10?1:2);
                     }
                 }
-                cost+=2L*cmdLen+512+96L*perCell;
+                cost+=perCell==1 && fullCell?96L:2L*cmdLen+512+96L*perCell;
                 limits.checkCounts(count,cost);
             }
             if(in.read()!=-1 || !HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Draft changed. Render again.");
@@ -307,15 +311,22 @@ final class Studio {
         var digest=sha();
         try(var in=new DataInputStream(new BufferedInputStream(new DigestInputStream(Files.newInputStream(dir.resolve("model.bin")),digest),65536))) {
             String format=in.readUTF();
+            boolean packed=format.equals("LT-STUDIO-3");
             boolean legacy=format.equals("LT-STUDIO-2");
             boolean slopes=legacy||format.equals("LT-STUDIO-4");
-            if ((!slopes&&!format.equals("LT-STUDIO-1")) || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
+            if ((!packed&&!slopes&&!format.equals("LT-STUDIO-1")) || !dimension.equals(in.readUTF())) throw new IOException("Wrong world or format");
             var s=new Plan.Spec(in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readInt(),in.readUTF());
             s.check(limits);
             long voxels=0,cost=0;
             Set<String> palette=new HashSet<>();
             int n=in.readInt(), count=0,prev=-1;
             if(n<0||n>s.volume()) throw new IOException("Invalid cell count");
+            if(packed) {
+                Plan plan=Packed.read(in,s,n,limits);
+                if(in.read()!=-1||!HexFormat.of().formatHex(digest.digest()).startsWith(id)) throw new IOException("Invalid packed model");
+                if(!part) repairDraft(dir,s,plan);
+                return new Draft(id,s,plan,dir,part?"":summary(s,plan));
+            }
             List<Plan.Cell> cells=new ArrayList<>(n);
             for(int i=0;i<n;i++) {
                 int x=in.readInt(),y=in.readInt(),z=in.readInt(),g=in.readInt(),m=in.readInt();
@@ -377,7 +388,10 @@ final class Studio {
         int w=Math.min(36,s.sx()*s.grid()),h=Math.min(18,s.sy()*s.grid());
         char[][] rows=new char[h][w];
         for(char[] row:rows) Arrays.fill(row,'.');
-        for(var c:model.cells()) for(var entry:c.parts().entrySet()) {
+        if(model.uniform(s)) {
+            for(char[] row:rows) Arrays.fill(row,'#');
+            palette.put(model.cells().getFirst().parts().keySet().iterator().next(),model.voxels());
+        } else for(var c:model.cells()) for(var entry:c.parts().entrySet()) {
             for(var b:entry.getValue()) {
                 palette.merge(entry.getKey(),(long)b.volume(),Long::sum);
                 int x=(c.x()-s.ox())*c.grid(),y=(c.y()-s.oy())*c.grid();

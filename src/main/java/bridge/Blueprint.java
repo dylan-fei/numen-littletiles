@@ -14,6 +14,12 @@ final class Blueprint {
 
     static void write(Path file, Plan.Spec spec, Plan model) throws IOException {
         int g=spec.grid(),minX=Integer.MAX_VALUE,minY=minX,minZ=minX,maxX=0,maxY=0,maxZ=0;
+        if(model.cells().size()>=8192 && model.uniform(spec)) {
+            String id=model.cells().getFirst().parts().keySet().iterator().next();
+            String size=spec.sx()*g+","+spec.sy()*g+","+spec.sz()*g;
+            Files.writeString(file,"{boxes:1,grid:"+g+",min:[I;0,0,0],size:[I;"+size+"],t:{\""+id+"\":[[I;-1],[I;0,0,0,"+size+"]]},tiles:1}");
+            return;
+        }
         var byMat=new LinkedHashMap<String,List<Plan.Cell>>();
         for(var c:model.cells()) {
             int x=(c.x()-spec.ox())*g,y=(c.y()-spec.oy())*g,z=(c.z()-spec.oz())*g;

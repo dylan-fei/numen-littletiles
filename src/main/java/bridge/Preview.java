@@ -135,7 +135,11 @@ final class Preview {
     }
     static void render(Plan.Spec spec,Plan model,Path file,int view) throws IOException {
         Preview p=new Preview(spec,view);
-        p.include(model);
+        if(model.cells().size()>=8192 && model.uniform(spec)) {
+            int g=spec.grid();
+            String id=model.cells().getFirst().parts().keySet().iterator().next();
+            p.draw(model.cells().getFirst(),new Plan.Box(0,0,0,spec.sx()*g,spec.sy()*g,spec.sz()*g),color(id));
+        } else p.include(model);
         p.finish(spec,file,view,model.cells().size(),model.boxes());
     }
     void include(Plan model) {
