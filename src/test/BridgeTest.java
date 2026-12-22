@@ -112,6 +112,7 @@ public class BridgeTest {
         FocusTest.run();
         SchedulingTest.run();
         CurvesTest.run();
+        DeepEditTest.run();
         ProjectTest.run();
     }
 }

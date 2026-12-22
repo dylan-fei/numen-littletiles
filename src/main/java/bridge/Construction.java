@@ -116,6 +116,14 @@ final class Construction implements Task {
             return;
         }
         CompletableFuture<Studio.Draft> ready;
+        if(order.edit instanceof Scene.Find a) {
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,DeepEdit.query(studio,a.id(),a.query(),a.limit()),List.of(),List.of())));
+            return;
+        }
+        if(order.edit instanceof Scene.Revise a) {
+            prepare(DeepEdit.revise(studio,a.id(),a.path(),a.replacement(),()->cancelled));
+            return;
+        }
         if(order.edit instanceof Design.Bind || order.edit instanceof Design.Catalog ||
             order.edit instanceof Design.Tree || order.edit instanceof Design.View) {
             loading=Workers.async(()->Studio.io(()->new Prepared(null,null,Design.information(studio,order.edit),List.of(),List.of())));
@@ -163,11 +171,11 @@ final class Construction implements Task {
                 if(!order.settings.isDone()) return TaskState.RUNNING;
                 limits=order.settings.getNow(null);
                 if(!order.mode.equals("list")) {
-                    int plans=order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
+                    int plans=order.edit instanceof Scene.Revise||order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
                         order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
                     reservation=Resources.reserve(player.getUUID(),limits,order.project&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
-                        if(order.mode.equals("inspect")||preview||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
+                        if(order.mode.equals("inspect")||preview||order.edit instanceof Scene.Find||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
                             throw new IllegalStateException("Geometry budget busy. Retry after the current task.");
                         phase="waiting for memory";
                         return TaskState.RUNNING;
