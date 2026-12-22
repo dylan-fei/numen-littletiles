@@ -4,9 +4,9 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="numen_littletiles"
-version="0.7.0"
+version="0.9.3-beta"
 displayName="Numen × LittleTiles"
-description="Sample mathematical solids into LittleTiles via Numen Lua."
+description="Build and review parametric LittleTiles scenes with Numen Lua."
 
 [[dependencies.numen_littletiles]]
 modId="minecraft"

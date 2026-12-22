@@ -25,7 +25,7 @@ public final class Workspace {
         return Job.of(new Construction.Order(call,args));
     }
 
-    @Fn("Render a plain LittleGroup .snbt file from this workspace's imports folder into a new draft.")
+    @Fn("Render a supported static LittleGroup .snbt file from this workspace's imports folder into a new draft.")
     public static Job<Bridge.Report> blueprint(ServerCall call,Import args) {
         return Job.of(new Construction.Order(call,args));
     }
