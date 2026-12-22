@@ -26,6 +26,16 @@ public final class Design {
         return Job.of(new Construction.Order(call,args));
     }
 
+    public record Catenary(int x,int y,int z,int grid,String material,
+                           @Doc("Exactly two XYZ triples, integer microcell offsets from the anchor") List<Integer> points,
+                           @Doc("Drop from the lower endpoint in microcells, 0..128") int drop,
+                           @Doc("between or beyond") String mode,int thickness) implements NativePaths.Input {}
+    @Fn("Draft a native LittleTiles catenary. The native solver can fall back to a straight line. Inspect the preview.")
+    @Example("littletiles.design.catenary(0,80,0,16,'iron_block',{0,32,0,128,32,0},24,'between',2)")
+    public static Job<Bridge.Report> catenary(ServerCall call,Catenary args) {
+        return Job.of(new Construction.Order(call,args));
+    }
+
     public record Vertices(int x,int y,int z,int grid,String material,List<Integer> xyz) {}
     @Fn("Deform a cell using 8 XYZ triples in grid units. Bottom then top, each NW NE SE SW.")
     public static Job<Bridge.Report> deform(ServerCall call,Vertices args) {

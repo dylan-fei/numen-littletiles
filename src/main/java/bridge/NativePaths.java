@@ -19,6 +19,8 @@ import team.creative.littletiles.common.math.vec.LittleVec;
 import team.creative.littletiles.common.placement.PlacementPosition;
 import team.creative.littletiles.common.placement.shape.config.InterpolationThicknessConfig;
 import team.creative.littletiles.common.placement.shape.type.LittleShapeCurve;
+import team.creative.littletiles.common.placement.shape.type.LittleShapeCatenary;
+import team.creative.littletiles.common.placement.shape.config.CatenaryConfig;
 import team.creative.littletiles.common.placement.shape.type.LittleShapeCurve.ShapeInterpolation;
 
 /** Adapt LittleTiles shape tools to world-independent, integer-grid draft generation. */
@@ -93,6 +95,30 @@ final class NativePaths {
         return raster(a,limits,stop,raw);
     }
 
+    private static final class Cable extends LittleShapeCatenary {
+        LittleBoxesSimple sample(Selection selection,Design.Catenary a) {
+            if(a.points().size()!=6) throw new IllegalArgumentException("Catenary requires exactly two XYZ triples");
+            if(a.drop()<0||a.drop()>128) throw new IllegalArgumentException("Catenary drop must be 0..128 microcells");
+            var cfg=new CatenaryConfig();
+            cfg.drop=a.drop();
+            cfg.thickness=a.thickness();
+            try { cfg.mode=CatenaryConfig.Mode.valueOf(a.mode().toUpperCase(Locale.ROOT)); }
+            catch(IllegalArgumentException e) { throw new IllegalArgumentException("Use between or beyond"); }
+            var output=new LittleBoxesSimple(selection.pos,selection.grid);
+            var p=a.points();
+            if(p.get(0).equals(p.get(3)) && p.get(2).equals(p.get(5))) {
+                // pre245's vertical fallback has zero X/Z extent at thickness 1.
+                // Use the inclusive endpoint column and the tool's own thickness convention.
+                var column=selection.getOverallBox();
+                column.growCentered(cfg.thickness-1);
+                output.add(column);
+            } else {
+                super.build(output,selection,cfg);
+            }
+            return output;
+        }
+    }
+
     static ShapeInterpolation interpolation(String mode) {
         try { return ShapeInterpolation.valueOf(mode.toUpperCase(Locale.ROOT)); }
         catch(IllegalArgumentException e) { throw new IllegalArgumentException("Use linear, cubic or hermite"); }
@@ -137,6 +163,8 @@ final class NativePaths {
         if(a instanceof Design.CurveWall wall)
             return wall(wall,limits,stop,FMLEnvironment.dist==Dist.DEDICATED_SERVER);
         validate(a,limits,-1,stop);
+        if(a instanceof Design.Catenary cable)
+            return raster(a,limits,stop,new Cable().sample(selection(a,-1),cable));
         var curve=(Design.Curve)a;
         var raw=new Curve().sample(selection(a,-1),curve.interpolation(),a.thickness());
         return raster(a,limits,stop,raw);

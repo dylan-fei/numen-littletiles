@@ -80,6 +80,26 @@ final class NativePathsTest {
         BridgeTest.rejects(()->draft(new Design.CurveWall(0,0,0,16,"stone",List.of(0,0,0,0,24,0),"y","linear",1)));
         BridgeTest.rejects(()->draft(new Design.CurveWall(0,0,0,16,"stone",path,"w","linear",1)));
         System.out.println("Native walls: all axes, interpolation and thickness cases agree with the headless path");
+        assert docs.contains("field catenary fun"):docs;
+        for(var mode:CatenaryConfig.Mode.values()) {
+            for(int drop:List.of(0,12,32,128)) {
+                var a=new Design.Catenary(-3,50,1,16,"iron_block",List.of(-16,0,-8,96,16,32),drop,mode.name(),2);
+                var cfg=new CatenaryConfig();
+                cfg.mode=mode; cfg.drop=drop; cfg.thickness=2;
+                var reference=new LittleShapeCatenary().build(NativePaths.selection(a,-1),cfg);
+                assert pixels(a,draft(a)).equals(nativePixels(reference)):a;
+            }
+        }
+        var cable=new Design.Catenary(0,80,0,16,"iron_block",List.of(0,32,0,128,32,0),24,"between",1);
+        var cablePixels=pixels(cable,draft(cable));
+        assert cablePixels.contains(new Pixel(0,32,0)) && cablePixels.contains(new Pixel(128,32,0));
+        assert cablePixels.stream().mapToInt(Pixel::y).min().orElseThrow()==8;
+        var vertical=new Design.Catenary(0,0,0,8,"iron_block",List.of(1,13,-2,1,-5,-2),5,"between",1);
+        assert draft(vertical).plan().voxels()==19;
+        BridgeTest.rejects(()->draft(new Design.Catenary(0,0,0,16,"stone",path,10,"between",1)));
+        BridgeTest.rejects(()->draft(new Design.Catenary(0,0,0,16,"stone",cable.points(),129,"between",1)));
+        BridgeTest.rejects(()->draft(new Design.Catenary(0,0,0,16,"stone",cable.points(),2,"outside",1)));
+        System.out.println("Catenaries: native between/beyond, zero and maximum drop, vertical column OK");
         var line=new Design.Curve(0,0,0,16,"stone",List.of(0,0,0,31,0,0),"linear",1);
         assert draft(line).plan().voxels()==32;
         BridgeTest.rejects(()->draft(new Design.Curve(0,0,0,8,"stone",List.of(1,2,3),"linear",1)));
