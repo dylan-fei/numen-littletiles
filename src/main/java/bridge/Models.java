@@ -27,15 +27,13 @@ final class Models {
             for(var entry:data.entrySet()) {
                 if(stop.getAsBoolean()) throw new java.util.concurrent.CancellationException();
                 int index=entry.getKey();
-                var first=entry.getValue().values().iterator().next().getFirst();
-                if(first.roof()!=null) {
-                    if(entry.getValue().size()!=1||entry.getValue().values().iterator().next().size()!=1)
-                        throw new IllegalArgumentException("Slope needs its own block");
+                if(entry.getValue().values().stream().flatMap(List::stream).anyMatch(box->box.roof()!=null)) {
+                    Fragments.check(entry.getValue(),limits);
                     palette.addAll(entry.getValue().keySet());
                     if(palette.size()>limits.materials) throw new IllegalArgumentException("Too many materials");
                     var slope=Plan.cell(spec.ox()+index%spec.sx(),spec.oy()+index/spec.sx()/spec.sz(),
                         spec.oz()+index/spec.sx()%spec.sz(),g,entry.getValue());
-                    cells.add(slope); count++; voxels+=slope.voxels(); continue;
+                    cells.add(slope); count+=slope.boxes(); voxels+=slope.voxels(); continue;
                 }
                 short[] field=Plan.scratch(len);
                 var names=new String[entry.getValue().size()+1];
@@ -46,7 +44,6 @@ final class Models {
                     short id=(short)next++;
                     names[id]=e.getKey();
                     for(var b:e.getValue()) {
-                        if(b.roof()!=null) throw new IllegalArgumentException("Slope needs its own block");
                         expected+=b.volume();
                         if(expected>len) throw new IllegalArgumentException("Overlap in input");
                         Volumes.paint(field,g,g,b,id);
@@ -119,8 +116,9 @@ final class Models {
                 combined=op.equals("intersect")?null:rescale(pair[0],g);
             } else if(pair[0]==null) {
                 combined=(op.equals("append")||op.equals("union")||op.equals("overwrite"))?rescale(pair[1],g):null;
+            } else if(op.equals("append")&&(pair[0].inclined()||pair[1].inclined())) {
+                combined=Fragments.join(pair[0],pair[1],g,limits);
             } else {
-                if(pair[0].inclined()||pair[1].inclined()) throw new IllegalArgumentException("CSG overlap on a slope is unsupported");
                 var c=pair[0];
                 var matToId=new HashMap<String,Short>();
                 var names=new ArrayList<String>();

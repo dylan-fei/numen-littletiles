@@ -55,7 +55,7 @@ final class Site {
                 String id=BLOCK_IDS.computeIfAbsent(block,b->BuiltInRegistries.BLOCK.getKey(b).toString());
                 for(var box:tile) {
                     if(box instanceof team.creative.littletiles.common.math.box.LittleTransformableBox slope) {
-                        if(!tiles.isEmpty()) return null;
+                        if(tiles.size()>=limits.existing) return null;
                         try { tiles.add(new Volumes.Occupied(Roof.decode(slope.getArray(),g),id,tile.color)); }
                         catch(IllegalArgumentException invalid) { return null; }
                         continue;

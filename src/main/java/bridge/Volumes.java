@@ -14,6 +14,7 @@ final class Volumes {
             Arrays.fill(field,(y*g+z)*g+b.x()*d,(y*g+z)*g+b.u()*d,id);
     }
     static void paint(short[] field,int g,int source,Plan.Box b,short id) {
+        if(b.roof()!=null) { Fragments.paint(field,g,source,b,id); return; }
         int d=g/source;
         for(int y=b.y()*d;y<b.v()*d;y++) for(int z=b.z()*d;z<b.w()*d;z++)
             Arrays.fill(field,(y*g+z)*g+b.x()*d,(y*g+z)*g+b.u()*d,id);
@@ -23,13 +24,13 @@ final class Volumes {
         int g=Math.max(desired.grid(),current.grid);
         if(g>limits.grid || Integer.bitCount(g)!=1) throw new IllegalArgumentException("Unsupported existing grid");
         if(desired.inclined() || current.tiles.stream().anyMatch(t->t.box.roof()!=null)) {
-            if(desired.inclined() && mode.equals("resume") && current.tiles.size()==1) {
-                var t=current.tiles.getFirst();
-                var parts=desired.parts().get(t.material);
-                if(t.color==-1 && parts!=null && t.box.roof()!=null &&
-                    t.box.roof().scale(g/current.grid).equals(parts.getFirst().roof().scale(g/desired.grid()))) return null;
+            if(mode.equals("resume")) {
+                if(Fragments.same(desired,current,g)) return null;
+                throw new IllegalArgumentException("Existing shape differs");
             }
-            throw new IllegalArgumentException("Slopes require an empty cell or identical resume");
+            if(!Fragments.intersects(desired,current,g)) return desired;
+            if(mode.equals("append")) throw new IllegalArgumentException("Microtile overlap");
+            if(Fragments.same(desired,current,g)) return null;
         }
         var index=new HashMap<String,Short>();
         var names=new ArrayList<String>();
