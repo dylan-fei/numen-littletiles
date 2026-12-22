@@ -8,7 +8,7 @@ import java.util.*;
 final class Journal {
     record Entry(String from,String to,boolean project) {
         Entry {
-            if(!from.isEmpty()&&!from.matches("[0-9a-f]{32}")||!to.matches("[0-9a-f]{32}")||project&&!from.isEmpty())
+            if(!from.isEmpty()&&!from.matches("[0-9a-f]{32}")||!to.matches("[0-9a-f]{32}"))
                 throw new IllegalArgumentException("Invalid history reference");
         }
         String encode() { return (project?"p":"d")+" "+from+" "+to; }

@@ -22,6 +22,8 @@ final class RegionTest {
         var original=projects.new Builder().stage(spec).get();
         var p=projects.new Builder().patch(new Scene.Patch("p-"+original.id(),-1,3,1,2,2,2,patch.rules())).get();
         assert p.voxels()==edited.plan().voxels() && p.boxes()==edited.plan().boxes();
+        assert Delta.summary(Delta.between(projects.exclusive(original,p),projects.exclusive(p,original))).equals(
+            Delta.summary(Delta.between(plan.cells(),edited.plan().cells())));
         var close=Focus.render(small,"p-"+p.id(),-1,3,1,2,2,2,"front");
         var whole=Focus.render(s,edited.id(),-1,3,1,2,2,2,"front");
         assert Files.mismatch(small.base.resolve(close),s.base.resolve(whole))==-1;

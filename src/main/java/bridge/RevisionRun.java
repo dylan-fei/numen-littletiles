@@ -37,19 +37,30 @@ final class RevisionRun {
     }
     private Page open(Scene.Change request) throws Exception {
         if(op.equals("update")||op.equals("diff")) {
-            entry=new Journal.Entry(Design.resolve(studio,request.from()),Design.resolve(studio,request.to()),false);
+            boolean project=request.from().startsWith("p-");
+            if(project!=request.to().startsWith("p-")) throw new IllegalArgumentException("Use two drafts or two project handles");
+            entry=project?new Journal.Entry(request.from().substring(2),request.to().substring(2),true)
+                :new Journal.Entry(Design.resolve(studio,request.from()),Design.resolve(studio,request.to()),false);
         } else {
             entry=journal.peek(!undo);
             if(!entry.to().equals(request.to())) throw new IllegalArgumentException("Wrong history ID. Check scene.history()");
         }
-        if(entry.project()) {
+        if(entry.project() && entry.from().isEmpty()) {
             var index=projects.open(entry.to());
             var first=projects.preflight(index);
             var rest=studio.limits.options.single()?List.<String>of():index.ids().subList(1,index.ids().size());
             return projectPage(first,rest,index.blocks());
         }
-        List<Plan.Cell> old=entry.from().isEmpty()?List.of():studio.load(entry.from()).plan().cells();
-        var current=studio.load(entry.to()).plan().cells();
+        List<Plan.Cell> old,current;
+        if(entry.project()) {
+            var a=projects.open(entry.from());
+            var b=projects.open(entry.to());
+            old=projects.exclusive(a,b);
+            current=projects.exclusive(b,a);
+        } else {
+            old=entry.from().isEmpty()?List.of():studio.load(entry.from()).plan().cells();
+            current=studio.load(entry.to()).plan().cells();
+        }
         var diff=undo?Delta.between(current,old):Delta.between(old,current);
         if(op.equals("diff")) details=Delta.summary(diff);
         else for(var e:diff) if(e.before()!=null&&e.after()!=null&&e.before().grid()!=e.after().grid())
