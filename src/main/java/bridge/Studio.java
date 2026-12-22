@@ -380,6 +380,12 @@ final class Studio {
             return new Draft(id,s,plan,dir,part?"":summary(s,plan));
         }
     }
+    String workspaceList() throws IOException {
+        String ordinary=list();
+        String projects=new ProjectFiles(this).list();
+        if(projects.isEmpty()) return ordinary;
+        return (ordinary.isEmpty()?"":ordinary+"\n")+"p-"+projects.replace("\n","\np-");
+    }
     String list() throws IOException {
         if(!Files.isDirectory(root)) return "";
         try(var files=Files.list(root)) {

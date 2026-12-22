@@ -75,6 +75,9 @@ public class BridgeTest {
             JsonDoc.Format.of(1), Io.direct(e -> { throw new AssertionError(e); })));
         NumenPlugins.useRoster(new PluginRoster(() -> switches, id -> PluginRoster.Meta.NONE));
         var skill = Bridge.register(java.nio.file.Path.of("src/main/resources/numen"));
+        String scene=ApiSearch.search("select:littletiles.scene",5,null);
+        for(String name:List.of("find","revise","audit","patch","project","history","diff","update","undo","redo","import_mesh","export_obj"))
+            assert scene.contains("field "+name+" fun"):scene;
         var functions=ApiRegistry.functions().stream().filter(f -> f.fullName().startsWith("littletiles.formula.")).toList();
         assert functions.size()==4;
         String docs = ApiSearch.search("select:littletiles.formula",5,null);

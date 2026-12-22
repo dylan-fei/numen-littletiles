@@ -17,7 +17,7 @@ final class Construction implements Task {
         final String mode,id;
         final Plan.Spec spec;
         final Object edit;
-        final boolean project;
+        final boolean project,streamHandle;
         final CompletableFuture<Limits> settings;
         Order(ServerCall call,String mode,Plan.Spec spec,String id) {
             this(call,mode,spec,id,null);
@@ -29,8 +29,9 @@ final class Construction implements Task {
             super(call,NO_DEADLINE);
             settings=Bridge.skill.deliver(call);
             this.edit=edit;
-            project=mode.startsWith("project_");
-            this.mode=project?mode.substring(8):mode; this.id=id; this.spec=spec;
+            streamHandle=mode.startsWith("stream_");
+            project=streamHandle||mode.startsWith("project_");
+            this.mode=streamHandle?mode.substring(7):project?mode.substring(8):mode; this.id=id; this.spec=spec;
         }
         public String describe() { return "LittleTiles "+mode+" "+id; }
     }
@@ -107,7 +108,7 @@ final class Construction implements Task {
         phase="loading";
         if(order.project) projects=new ProjectFiles(studio);
         if(order.mode.equals("list")) {
-            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,order.project?projects.list():studio.list(),List.of(),List.of())));
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,order.project?projects.list():studio.workspaceList(),List.of(),List.of())));
             return;
         }
         if(order.project) {
@@ -436,7 +437,7 @@ final class Construction implements Task {
     }
     private TaskState projectSuccess(NumenPlayer p) {
         var report=index.report(studio,previous);
-        if(!order.project) report=new Bridge.Report(report.blocks(),report.voxels(),report.boxes(),-1,0,
+        if(!order.project||order.streamHandle) report=new Bridge.Report(report.blocks(),report.voxels(),report.boxes(),-1,previous,
             "p-"+report.id(),report.folder(),"Streamed workspace. Use workspace.inspect or workspace.commit. "+report.details());
         result=TaskResult.ok("LittleTiles project "+index.id()+" changed="+previous,report);
         return finish(p,TaskState.SUCCESS);

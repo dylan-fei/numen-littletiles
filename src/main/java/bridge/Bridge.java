@@ -21,7 +21,7 @@ public final class Bridge {
         NumenPlugins.register("littletiles", api -> {
             skill = new BuildingSkill(api, root);
             api.taskRunner(Construction.Order.class, Construction::new);
-            api.api("scene","Inspect and edit the scene without modifying world blocks.",Scene.class);
+            api.api("scene","Drafts and previews are read-only for the world. Only update, undo and redo write blocks.",Scene.class);
             api.api("design","Native slopes, named components, arrays, design trees and close-ups.",Design.class);
             api.api("project","Automatically partition large designs. Review unified renders before committing.",Projects.class);
             api.api("workspace","Persistent, rendered LittleTiles drafts and explicit world commits.",Workspace.class);

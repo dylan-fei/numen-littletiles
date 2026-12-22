@@ -21,6 +21,7 @@ final class RegionTest {
         var projects=new ProjectFiles(small);
         var original=projects.new Builder().stage(spec).get();
         var p=projects.new Builder().patch(new Scene.Patch("p-"+original.id(),-1,3,1,2,2,2,patch.rules())).get();
+        assert small.workspaceList().contains("p-"+p.id());
         assert p.voxels()==edited.plan().voxels() && p.boxes()==edited.plan().boxes();
         assert Delta.summary(Delta.between(projects.exclusive(original,p),projects.exclusive(p,original))).equals(
             Delta.summary(Delta.between(plan.cells(),edited.plan().cells())));

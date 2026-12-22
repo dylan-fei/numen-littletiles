@@ -6,7 +6,7 @@ import java.util.List;
 public final class Workspace {
     static Construction.Order reference(ServerCall call,String mode,String id) {
         boolean stream=id.startsWith("p-");
-        return new Construction.Order(call,stream?"project_"+mode:mode,null,stream?id.substring(2):id);
+        return new Construction.Order(call,stream?"stream_"+mode:mode,null,stream?id.substring(2):id);
     }
     public record Id(@Doc("Reviewed draft ID, including p- for streamed drafts") String id) {}
     public record Commit(@Doc("Reviewed draft ID, including p- for streamed drafts") String id, @Doc("keep, append, fill or resume") String mode) {}
@@ -57,7 +57,7 @@ public final class Workspace {
         return Job.of(reference(call,args.mode,args.id));
     }
 
-    @Fn("Undo the most recent matching committed cells in this session if unchanged. Requires fresh permissions.")
+    @Fn("Undo the last unchanged native draft or a persisted keep entry. Use scene.undo for projects.")
     public static Job<Bridge.Report> undo(ServerCall call, Id args) {
         return Job.of(new Construction.Order(call,"undo",null,args.id));
     }
