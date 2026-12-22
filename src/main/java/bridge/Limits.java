@@ -71,7 +71,7 @@ final class Limits {
             " maxConcurrentParts="+concurrentParts+" commandWindow="+commandWindow+
             " maxProjectParts="+(parts==0?"不限制":parts)+" writeMode="+(options.single()?"single":"batched")+
             " singleMaxBlocks="+options.singleLimit()+" blocksPerTick="+options.batch()+" microsPerTick="+options.micros()+
-            "。实际还受几何复杂度、可用资源和游戏权限限制。大模型用 littletiles.project.stage。";
+            "。实际还受几何复杂度、可用资源和游戏权限限制。优先 workspace.stage，超额时自动分区并返回 p- 编号。";
     }
     static class PartitionFull extends IllegalArgumentException {
         PartitionFull(String message) { super(message); }
