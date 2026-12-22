@@ -24,6 +24,7 @@ final class RevisionRun {
     private Batch batch;
     private CompletableFuture<Boolean> flushing;
     private int cursor,offset;
+    private int[] liveGrids;
     private long nextCheckpoint=256;
     long changed;
     String details;
@@ -74,19 +75,20 @@ final class RevisionRun {
     private Batch prepare(List<Delta.Edit> edits) {
         List<String> commands=new ArrayList<>(edits.size());
         for(var e:edits) {
-            String cmd=e.command();
+            String cmd=e.command(liveGrids[commands.size()]);
             if(e.after()!=null) e.after().discardCommand();
             if(cmd.length()>30000) throw new IllegalArgumentException("Command exceeds supported length");
             commands.add(cmd);
         }
         return new Batch(edits,commands);
     }
-    private void verify(NumenPlayer p,Delta.Edit edit) {
-        if(!Delta.matches(edit.before(),Site.read(p.serverLevel(),edit.position(),studio.limits)))
+    private void verify(NumenPlayer p,Delta.Edit edit,int slot) {
+        var actual=Site.read(p.serverLevel(),edit.position(),studio.limits);
+        if(!Delta.matches(edit.before(),actual) || liveGrids[slot]!=0 && actual.grid()!=liveGrids[slot])
             throw new IllegalStateException("World changed at "+edit.position()+". No further writes.");
     }
-    private Action authorize(NumenPlayer p,Delta.Edit e,String command) {
-        verify(p,e);
+    private Action authorize(NumenPlayer p,Delta.Edit e,String command,int slot) {
+        verify(p,e,slot);
         if(e.after()!=null) {
             if(!Bridge.availableGrids().contains(e.after().grid())) throw new IllegalArgumentException("Grid unavailable");
             for(var material:e.after().parts().keySet()) Site.material(material);
@@ -106,7 +108,7 @@ final class RevisionRun {
         return !waiting;
     }
     private void execute(NumenPlayer p,Delta.Edit e,String command) {
-        verify(p,e);
+        verify(p,e,offset);
         var response=Echo.asHer(p,command);
         if(!response.succeeded() || !Delta.matches(e.after(),Site.read(p.serverLevel(),e.position(),studio.limits)))
             throw new IllegalStateException("Write or readback failed at "+e.position());
@@ -131,6 +133,14 @@ final class RevisionRun {
             if(pending==null) {
                 int end=Math.min(page.edits.size(),cursor+(options.single()?budget:studio.limits.commandWindow));
                 var chunk=page.edits.subList(cursor,end);
+                liveGrids=new int[chunk.size()];
+                for(int i=0;i<chunk.size();i++) {
+                    var e=chunk.get(i);
+                    if(e.before()==null||e.after()==null) continue;
+                    var current=Site.read(p.serverLevel(),e.position(),studio.limits);
+                    if(!Delta.matches(e.before(),current)) throw new IllegalStateException("World changed at "+e.position());
+                    liveGrids[i]=current.grid();
+                }
                 pending=Workers.async(()->prepare(chunk));
                 offset=0;
             }
@@ -138,7 +148,7 @@ final class RevisionRun {
             batch=pending.getNow(null);
             if(options.single()) {
                 var actions=new ArrayList<Action>();
-                for(int i=0;i<batch.edits.size();i++) actions.add(authorize(p,batch.edits.get(i),batch.commands.get(i)));
+                for(int i=0;i<batch.edits.size();i++) actions.add(authorize(p,batch.edits.get(i),batch.commands.get(i),i));
                 if(!allowed(gate,actions)) return false;
             }
             long deadline=System.nanoTime()+options.micros()*1000L;
@@ -146,7 +156,7 @@ final class RevisionRun {
                 if(n>0&&!options.single()&&System.nanoTime()>=deadline) break;
                 var e=batch.edits.get(offset);
                 String cmd=batch.commands.get(offset);
-                if(!options.single()&&!allowed(gate,List.of(authorize(p,e,cmd)))) return false;
+                if(!options.single()&&!allowed(gate,List.of(authorize(p,e,cmd,offset)))) return false;
                 execute(p,e,cmd);
                 offset++; cursor++;
             }

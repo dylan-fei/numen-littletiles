@@ -8,13 +8,23 @@ final class Delta {
     record Edit(Plan.Cell before,Plan.Cell after) {
         Plan.Cell anchor() { return before==null?after:before; }
         BlockPos position() { var c=anchor(); return new BlockPos(c.x(),c.y(),c.z()); }
-        String command() {
+        String command() { return command(anchor().grid()); }
+        String command(int liveGrid) {
             var c=anchor();
             String pos=c.x()+" "+c.y()+" "+c.z();
             if(after==null) return "setblock "+pos+" minecraft:air";
             if(before==null) return after.command();
             if(before.grid()!=after.grid()) throw new IllegalArgumentException("Update requires the same grid for a changed cell");
-            return "data modify block "+pos+" content.tiles set value {"+Tint.command(after.parts(),after.grid())+"}";
+            var parts=after.parts();
+            if(after.grid()!=liveGrid) {
+                parts=new LinkedHashMap<>();
+                for(var p:after.parts().entrySet()) {
+                    var scaled=new ArrayList<Plan.Box>(p.getValue().size());
+                    for(var box:p.getValue()) scaled.add(Fragments.exact(box,after.grid(),liveGrid));
+                    parts.put(p.getKey(),scaled);
+                }
+            }
+            return "data modify block "+pos+" content.tiles set value {"+Tint.command(parts,liveGrid)+"}";
         }
     }
     private static int compare(Plan.Cell a,Plan.Cell b) {
@@ -25,26 +35,17 @@ final class Delta {
     static boolean matches(Plan.Cell expected,Volumes.Snapshot actual) {
         if(actual==null) return false;
         if(expected==null) return actual==Volumes.Snapshot.AIR;
-        if(actual==Volumes.Snapshot.AIR || expected.grid()!=actual.grid() || expected.boxes()!=actual.tiles().size()) return false;
+        if(actual==Volumes.Snapshot.AIR || expected.boxes()!=actual.tiles().size()) return false;
+        if(actual.grid()<1 || actual.grid()>64 || Integer.bitCount(actual.grid())!=1) return false;
+        if(expected.grid()!=actual.grid())
+            return Fragments.same(expected,actual,Math.max(expected.grid(),actual.grid()));
         if(expected.full()) {
             var t=actual.tiles().getFirst();
             var id=expected.parts().keySet().iterator().next();
             return t.color()==Tint.color(id) && t.material().equals(Tint.base(id))
                 && expected.parts().get(id).getFirst().equals(t.box());
         }
-        var boxes=new HashMap<Volumes.Occupied,Integer>();
-        for(var tile:actual.tiles()) boxes.merge(tile,1,Integer::sum);
-        for(var entry:expected.parts().entrySet()) {
-            var name=Tint.base(entry.getKey());
-            var tint=Tint.color(entry.getKey());
-            for(var b:entry.getValue()) {
-                var key=new Volumes.Occupied(b,name,tint);
-                Integer n=boxes.get(key);
-                if(n==null) return false;
-                if(n==1) boxes.remove(key); else boxes.put(key,n-1);
-            }
-        }
-        return boxes.isEmpty();
+        return Fragments.same(expected,actual,expected.grid());
     }
     static List<Edit> between(List<Plan.Cell> from,List<Plan.Cell> to) {
         if(from.isEmpty()||to.isEmpty()) {
