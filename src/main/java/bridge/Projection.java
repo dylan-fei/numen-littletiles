@@ -38,12 +38,12 @@ final class Projection {
             (frame,context)->context.enqueueWork(()->ProjectionClient.receive(frame)));
     }
 
-    static String start(ServerPlayer viewer,Plan plan) {
+    static String start(ServerPlayer viewer,Plan plan,ProjectFiles projects,ProjectFiles.Index index) {
         UUID id=viewer.getUUID();
         if(!streams.containsKey(id) && streams.size()>=16) throw new IllegalStateException("Projection queue full");
         if(streams.containsKey(id)) throw new IllegalStateException("A projection is still streaming to this viewer");
         double x=viewer.getX(),y=viewer.getY(),z=viewer.getZ();
-        var future=Workers.async(()->ProjectionData.build(plan,x,y,z));
+        var future=Workers.async(()->ProjectionData.collect(plan,projects,index,x,y,z));
         if(future.isCompletedExceptionally()) throw new IllegalStateException("Projection worker unavailable");
         streams.put(id,new Stream(++sequence,viewer,viewer.level().dimension().location(),future,0));
         return "Queued textured preview within "+RANGE+" blocks, up to "+MAX+" pieces for "+DURATION+" ticks.";

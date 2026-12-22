@@ -24,6 +24,13 @@ final class RegionTest {
         assert p.voxels()==edited.plan().voxels() && p.boxes()==edited.plan().boxes();
         assert Delta.summary(Delta.between(projects.exclusive(original,p),projects.exclusive(p,original))).equals(
             Delta.summary(Delta.between(plan.cells(),edited.plan().cells())));
+        var pieces=ProjectionData.collect(null,projects,p,0,0,0);
+        var direct=ProjectionData.build(edited.plan(),0,0,0);
+        assert pieces.size()==direct.size();
+        for(int i=0;i<pieces.size();i++) {
+            var a=pieces.get(i); var b=direct.get(i);
+            assert a.x()==b.x()&&a.y()==b.y()&&a.z()==b.z()&&a.id().equals(b.id())&&Arrays.equals(a.coords(),b.coords());
+        }
         var close=Focus.render(small,"p-"+p.id(),-1,3,1,2,2,2,"front");
         var whole=Focus.render(s,edited.id(),-1,3,1,2,2,2,"front");
         assert Files.mismatch(small.base.resolve(close),s.base.resolve(whole))==-1;

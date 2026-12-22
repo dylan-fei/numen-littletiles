@@ -20,15 +20,28 @@ final class ProjectionData {
     private static double squared(double x,double y,double z) { return x*x+y*y+z*z; }
 
     static List<Piece> build(Plan plan,double x,double y,double z) {
+        return collect(plan,null,null,x,y,z);
+    }
+    static List<Piece> collect(Plan plan,ProjectFiles projects,ProjectFiles.Index index,double x,double y,double z) {
         Comparator<Nearby> order=Comparator.comparingDouble(Nearby::distance)
             .thenComparingInt(a->a.cell.y()).thenComparingInt(a->a.cell.z()).thenComparingInt(a->a.cell.x());
         var nearest=new PriorityQueue<>(order.reversed());
+        for(int part=0;part<(index==null?1:index.ids().size());part++) {
+            String ref=index==null?null:index.ids().get(part);
+            Plan current=index==null?plan:Studio.io(()->projects.parts.load(ref).plan());
+            nearest(current,nearest,order,x,y,z);
+        }
+        return pieces(nearest,order);
+    }
+    private static void nearest(Plan plan,PriorityQueue<Nearby> nearest,Comparator<Nearby> order,double x,double y,double z) {
         for(var c:plan.cells()) {
             double d=squared(c.x()+.5-x,c.y()+.5-y,c.z()+.5-z);
             if(d>RANGE*RANGE || (nearest.size()==MAX && d>nearest.peek().distance)) continue;
             nearest.add(new Nearby(c,d));
             if(nearest.size()>MAX) nearest.remove();
         }
+    }
+    private static List<Piece> pieces(PriorityQueue<Nearby> nearest,Comparator<Nearby> order) {
         var sorted=new ArrayList<>(nearest);
         sorted.sort(order);
         var pieces=new ArrayList<Piece>();

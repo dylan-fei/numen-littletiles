@@ -6,7 +6,7 @@ import com.dwinovo.numen.api.sdk.*;
 public final class Scene {
     @Fn("Show a 20 second textured overlay near the owner without writing blocks. Up to 2048 pieces within 48 blocks.")
     public static Job<Bridge.Report> project(ServerCall call,Workspace.Id a) {
-        return Job.of(new Construction.Order(call,"texture",null,a.id()));
+        return Job.of(Workspace.reference(call,"texture",a.id()));
     }
     public record Change(String operation,String from,String to) {}
     public record Versions(String from,String to) {}

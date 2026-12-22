@@ -237,6 +237,13 @@ final class Construction implements Task {
                 if(!opening.isDone()) return TaskState.RUNNING;
                 index=opening.getNow(null);
                 opening=null;
+                if(order.mode.equals("texture")) {
+                    var viewer=player.resolveOwnerPlayer();
+                    if(viewer==null||viewer.serverLevel()!=level) throw new IllegalStateException("Owner not in this dimension");
+                    var message=Projection.start(viewer,null,projects,index);
+                    result=TaskResult.ok(message,index.report(studio,0));
+                    return finish(player,TaskState.SUCCESS);
+                }
                 if(builder!=null || order.mode.equals("inspect")) {
                     if(builder!=null) for(var id:builder.materials) Site.material(id);
                     return projectSuccess(player);
@@ -291,7 +298,7 @@ final class Construction implements Task {
                 var viewer=player.resolveOwnerPlayer();
                 if(viewer==null||viewer.serverLevel()!=level) throw new IllegalStateException("Owner not in this dimension");
                 var model=draft.plan();
-                String message=Projection.start(viewer,model);
+                String message=Projection.start(viewer,model,null,null);
                 var report=new Bridge.Report(model.cells().size(),model.voxels(),model.boxes(),-1,0,draft.id(),
                     studio.relative(draft.dir()),message);
                 result=TaskResult.ok(message,report);
