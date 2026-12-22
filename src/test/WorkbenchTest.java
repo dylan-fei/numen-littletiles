@@ -17,6 +17,14 @@ public final class WorkbenchTest {
         var index=projects.new Builder().stage(large).get(180,TimeUnit.SECONDS);
         assert index.ids().size()>1 && index.blocks()==78576 && index.voxels()==149417560L && index.boxes()==2985078;
         assert projects.preflight(index)!=null;
+        // A 2x2x2 edit at the exact center touches all eight original octants.
+        var patch=new Scene.Patch("p-"+index.id(),-1,63,-1,2,2,2,"stone#e7a15a=1");
+        var edited=projects.new Builder().patch(patch).get(180,TimeUnit.SECONDS);
+        var info=projects.diff(index,edited,true,()->false);
+        assert info.count()==8 && info.modified()==8 && info.edits().isEmpty();
+        var reverse=projects.diff(edited,index,false,()->false);
+        assert reverse.edits().size()==8 && reverse.modified()==8;
+        System.out.println("Center edit "+info.summary()+"; undo cells="+reverse.edits().size());
         System.out.println("Unified streamed 128-cube "+index.ids().size()+" parts, "+index.boxes()+" boxes");
         Files.copy(index.dir().resolve("front.png"),Path.of("build/large.png"),StandardCopyOption.REPLACE_EXISTING);
         run(studio,n,16,"gold_block=box(10,126,10);quartz_block=shell(.25,sphere(28));deepslate_tiles=y < -63");

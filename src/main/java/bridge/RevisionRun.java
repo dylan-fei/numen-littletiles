@@ -17,6 +17,7 @@ final class RevisionRun {
     private final ProjectFiles projects;
     private final String op;
     private final boolean undo;
+    private final java.util.function.BooleanSupplier cancelled;
     private Journal.Entry entry;
     private CompletableFuture<Page> loading;
     private Page page;
@@ -28,7 +29,8 @@ final class RevisionRun {
     private long nextCheckpoint=256;
     long changed;
     String details;
-    RevisionRun(Studio s,Scene.Change request) {
+    RevisionRun(Studio s,Scene.Change request,java.util.function.BooleanSupplier cancelled) {
+        this.cancelled=cancelled;
         studio=s;
         op=request.operation();
         undo=op.equals("undo");
@@ -52,19 +54,20 @@ final class RevisionRun {
             var rest=studio.limits.options.single()?List.<String>of():index.ids().subList(1,index.ids().size());
             return projectPage(first,rest,index.blocks());
         }
-        List<Plan.Cell> old,current;
+        List<Delta.Edit> diff;
         if(entry.project()) {
             var a=projects.open(entry.from());
             var b=projects.open(entry.to());
-            old=projects.exclusive(a,b);
-            current=projects.exclusive(b,a);
+            var result=projects.diff(undo?b:a,undo?a:b,op.equals("diff"),cancelled);
+            if(op.equals("diff")) details=result.summary();
+            diff=result.edits();
         } else {
-            old=entry.from().isEmpty()?List.of():studio.load(entry.from()).plan().cells();
-            current=studio.load(entry.to()).plan().cells();
+            List<Plan.Cell> old=entry.from().isEmpty()?List.of():studio.load(entry.from()).plan().cells();
+            var current=studio.load(entry.to()).plan().cells();
+            diff=undo?Delta.between(current,old):Delta.between(old,current);
+            if(op.equals("diff")) details=Delta.summary(diff);
         }
-        var diff=undo?Delta.between(current,old):Delta.between(old,current);
-        if(op.equals("diff")) details=Delta.summary(diff);
-        else for(var e:diff) if(e.before()!=null&&e.after()!=null&&e.before().grid()!=e.after().grid())
+        if(!op.equals("diff")) for(var e:diff) if(e.before()!=null&&e.after()!=null&&e.before().grid()!=e.after().grid())
             throw new IllegalArgumentException("Use matching grids in the source and replacement");
         return new Page(diff,List.of(),diff.size());
     }

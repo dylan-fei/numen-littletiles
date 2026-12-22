@@ -23,8 +23,14 @@ final class RegionTest {
         var p=projects.new Builder().patch(new Scene.Patch("p-"+original.id(),-1,3,1,2,2,2,patch.rules())).get();
         assert small.workspaceList().contains("p-"+p.id());
         assert p.voxels()==edited.plan().voxels() && p.boxes()==edited.plan().boxes();
-        assert Delta.summary(Delta.between(projects.exclusive(original,p),projects.exclusive(p,original))).equals(
+        assert projects.diff(original,p,true,()->false).summary().equals(
             Delta.summary(Delta.between(plan.cells(),edited.plan().cells())));
+        var directDiff=Delta.between(plan.cells(),edited.plan().cells());
+        assert projects.diff(original,p,false,()->false).edits().equals(directDiff);
+        assert projects.diff(p,original,false,()->false).edits().equals(Delta.between(edited.plan().cells(),plan.cells()));
+        assert projects.diff(original,original,true,()->false).count()==0;
+        try { projects.diff(original,p,false,()->true); throw new AssertionError("Ignored cancellation"); }
+        catch(java.util.concurrent.CancellationException expected) {}
         var pieces=ProjectionData.collect(null,projects,p,0,0,0);
         var direct=ProjectionData.build(edited.plan(),0,0,0);
         assert pieces.size()==direct.size();

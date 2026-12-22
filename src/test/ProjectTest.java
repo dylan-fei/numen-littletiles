@@ -90,6 +90,18 @@ class ProjectTest {
         assert single.preflight(combined).plan().cells().size()==7;
         try { single.new Builder().assemble(left.id()+","+left.id()).get(); throw new AssertionError(); }
         catch(ExecutionException expected) { assert expected.getMessage().contains("overlap"); }
+        // More than 32 partitions exercises bounded open-file reads. Include both
+        // disjoint and re-partitioned equal cells and a corrupt last record.
+        var tiny=new ProjectFiles(new Studio(base,owner,bot,"test",settings("maxBlocks","1")));
+        var many=tiny.new Builder().stage(spec).get(45,TimeUnit.SECONDS);
+        assert many.ids().size()==90;
+        assert single.diff(index,many,true,()->false).count()==0;
+        var empty=new ProjectFiles.Index("empty",base,spec,List.of(),0,0,0);
+        assert tiny.diff(many,empty,false,()->false).removed()==90;
+        var tail=tiny.parts.root.resolve(many.ids().getLast()).resolve("model.bin");
+        Files.write(tail,new byte[]{7},StandardOpenOption.APPEND);
+        try { tiny.diff(empty,many,true,()->false); throw new AssertionError("Unchecked part"); }
+        catch(java.io.IOException expected) {}
         Files.writeString(index.dir().resolve("manifest.txt"),"tamper");
         try { projects.open(index.id()); throw new AssertionError(); } catch(java.io.IOException expected) {}
         System.out.println("Project OK: "+index.ids().size()+" partitions, all cells and four PNGs identical to reference.");

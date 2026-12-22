@@ -126,7 +126,7 @@ final class Construction implements Task {
         }
         if(order.edit instanceof Scene.Change change) {
             phase=change.operation();
-            revision=new RevisionRun(studio,change);
+            revision=new RevisionRun(studio,change,()->cancelled);
             return;
         }
         if(order.edit instanceof Scene.Camera a) {
@@ -288,7 +288,7 @@ final class Construction implements Task {
                 if(undo) {
                     history=HISTORY.get(player);
                     if(history==null || !history.id.equals(draft.id())) {
-                        revision=new RevisionRun(studio,new Scene.Change("undo","",draft.id()));
+                        revision=new RevisionRun(studio,new Scene.Change("undo","",draft.id()),()->cancelled);
                         return TaskState.RUNNING;
                     }
                     if(history==null || !history.id.equals(draft.id())||!owner.equals(history.owner)||

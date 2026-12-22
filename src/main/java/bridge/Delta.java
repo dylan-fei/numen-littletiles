@@ -27,7 +27,7 @@ final class Delta {
             return "data modify block "+pos+" content.tiles set value {"+Tint.command(parts,liveGrid)+"}";
         }
     }
-    private static int compare(Plan.Cell a,Plan.Cell b) {
+    static int compare(Plan.Cell a,Plan.Cell b) {
         int v=Integer.compare(a.y(),b.y());
         if(v==0) v=Integer.compare(a.z(),b.z());
         return v!=0?v:Integer.compare(a.x(),b.x());

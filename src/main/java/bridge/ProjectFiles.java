@@ -53,22 +53,10 @@ final class ProjectFiles {
         return new Index(id,dir,s,ids,m[7],m[8],m[9]);
     }
 
-    /** Shared immutable part IDs cannot contribute to the difference. */
-    List<Plan.Cell> exclusive(Index index,Index other) throws IOException {
-        checkParts(index.ids.size());
-        var reused=new HashSet<>(other.ids);
-        var selected=new ArrayList<Plan.Cell>();
-        long bytes=0;
-        for(var id:index.ids) if(!reused.contains(id)) {
-            var d=parts.load(id);
-            for(var cell:d.plan().cells()) {
-                if((bytes+=Limits.cost(cell))>limits.memory)
-                    throw new IllegalArgumentException("Changed partitions exceed revision memory. Apply smaller edits.");
-                selected.add(cell);
-            }
-        }
-        selected.sort(Comparator.comparingInt(Plan.Cell::y).thenComparingInt(Plan.Cell::z).thenComparingInt(Plan.Cell::x));
-        return selected;
+    ProjectDelta.Result diff(Index before,Index after,boolean summaryOnly,java.util.function.BooleanSupplier cancelled) throws IOException {
+        checkParts(before.ids.size());
+        checkParts(after.ids.size());
+        return ProjectDelta.compare(parts,before,after,summaryOnly,cancelled);
     }
 
     /** Validate on the worker before allowing world changes. Only single mode retains all geometry. */
