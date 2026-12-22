@@ -114,6 +114,7 @@ public class BridgeTest {
         CurvesTest.run();
         DeepEditTest.run();
         MeshTest.run();
+        ProjectionTest.run();
         ProjectTest.run();
     }
 }

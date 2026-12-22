@@ -222,6 +222,16 @@ final class Construction implements Task {
                 } else if(!preview) history=new History(draft.id(),owner,studio.dimension,new ArrayDeque<>());
                 phase="checking";
             }
+            if(order.mode.equals("texture")) {
+                var viewer=player.resolveOwnerPlayer();
+                if(viewer==null||viewer.serverLevel()!=level) throw new IllegalStateException("Owner not in this dimension");
+                var model=draft.plan();
+                String message=Projection.start(viewer,model);
+                var report=new Bridge.Report(model.cells().size(),model.voxels(),model.boxes(),-1,0,draft.id(),
+                    studio.relative(draft.dir()),message);
+                result=TaskResult.ok(message,report);
+                return finish(player,TaskState.SUCCESS);
+            }
             if(order.mode.equals("project")) {
                 var viewer=player.resolveOwnerPlayer();
                 if(viewer==null||viewer.serverLevel()!=level) throw new IllegalStateException("Owner not in this dimension");

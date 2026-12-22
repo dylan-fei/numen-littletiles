@@ -12,7 +12,8 @@ import java.util.*;
 public final class Bridge {
     static volatile BuildingSkill skill;
 
-    public Bridge() {
+    public Bridge(net.neoforged.bus.api.IEventBus bus) {
+        Projection.register(bus);
         register(com.dwinovo.numen.api.platform.Services.platform().modResource("numen_littletiles", "numen"));
     }
 

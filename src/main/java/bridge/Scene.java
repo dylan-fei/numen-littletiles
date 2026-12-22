@@ -4,6 +4,10 @@ import com.dwinovo.numen.api.sdk.*;
 
 /** Small tool calls reference saved geometry by ID, never raw game commands. */
 public final class Scene {
+    @Fn("Show a 20 second textured overlay near the owner without writing blocks. Up to 2048 pieces within 48 blocks.")
+    public static Job<Bridge.Report> project(ServerCall call,Workspace.Id a) {
+        return Job.of(new Construction.Order(call,"texture",null,a.id()));
+    }
     public record Mesh(String file,int x,int y,int z,int span,int grid,String material) {}
     @Fn(value="Import a surface draft from an OBJ, STL, self-contained glTF or GLB in imports/. Span is the longest dimension in blocks.",name="import_mesh")
     public static Job<Bridge.Report> importMesh(ServerCall call,Mesh a) {
