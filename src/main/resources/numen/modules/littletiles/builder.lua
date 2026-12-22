@@ -9,7 +9,7 @@ end
 local function block(id, fallback)
   id = id or fallback
   assert(type(id) == "string", "Expected a block ID")
-  local key = id:gsub("@%d+$", "")
+  local key = id:gsub("@%d+$", ""):gsub("#%x%x%x%x%x%x$", "")
   assert(key:match("^[a-z0-9_./%-]+$") or key:match("^[a-z0-9_.%-]+:[a-z0-9_./%-]+$"),
     "Expected a block ID with optional @grid")
   return id

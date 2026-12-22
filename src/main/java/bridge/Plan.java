@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 /** Pure geometry. No game objects or calls from worker threads. */
 record Plan(List<Cell> cells, long voxels, int boxes) {
-    static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+(?:#[A-Fa-f0-9]{6})?");
     private static final ThreadLocal<short[]> SCRATCH = new ThreadLocal<>();
 
     static short[] scratch(int len) {
@@ -41,7 +41,8 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             parts=Map.of(id,List.of(new Box(0,0,0,g,g,g)));
             cache.put(id,parts);
         }
-        return new Cell(x,y,z,g,parts,g*g*g,1,86+digits(x)+digits(y)+digits(z)+4*digits(g)+id.length());
+        int tintDelta=id.indexOf('#')<0?0:Integer.toString(Tint.color(id)).length()-9;
+        return new Cell(x,y,z,g,parts,g*g*g,1,tintDelta+86+digits(x)+digits(y)+digits(z)+4*digits(g)+id.length());
     }
     static int index(Spec spec,Cell c) {
         return ((c.y-spec.oy)*spec.sz+c.z-spec.oz)*spec.sx+c.x-spec.ox;
@@ -81,6 +82,11 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             var sb = new StringBuilder(commandLength);
             sb.append("setblock ").append(x).append(' ').append(y).append(' ').append(z)
               .append(" littletiles:tiles{grid:").append(grid).append(",content:{tiles:{");
+            if(parts.keySet().stream().anyMatch(id->id.indexOf('#')>=0)) {
+                s=sb.append(Tint.command(parts,grid)).append("}}} keep").toString();
+                command=s;
+                return s;
+            }
             boolean first = true;
             for (var entry : parts.entrySet()) {
                 if (!first) sb.append(',');
@@ -156,6 +162,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
             if (!id.contains(":")) id = "minecraft:" + id;
             if (fields.length>2 || id.length()>192 || !BLOCK_ID.matcher(id).matches())
                 throw new IllegalArgumentException("Bad block id: " + id);
+            if(id.indexOf('#')>=0) id=Tint.key(id,Tint.color(id));
             int g = fields.length==1 ? s.grid : Integer.parseInt(fields[1]);
             if (g<=0 || s.grid%g!=0) throw new IllegalArgumentException("Rule grid must divide output grid");
             if(materials.add(id)&&materials.size()>l.materials) throw new IllegalArgumentException("maxMaterials="+l.materials+" exceeded");
@@ -366,6 +373,8 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         }
         if(boxes==1&&voxels==g*g*g&&parts.values().iterator().next().getFirst().roof()==null)
             return solid(x,y,z,g,parts.keySet().iterator().next());
+        if(parts.keySet().stream().anyMatch(id->id.indexOf('#')>=0))
+            cmdLen=60+digits(x)+digits(y)+digits(z)+digits(g)+Tint.command(parts,g).length();
         return new Cell(x,y,z,g,parts,voxels,boxes,cmdLen);
     }
 

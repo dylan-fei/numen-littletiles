@@ -79,6 +79,7 @@ final class Preview {
         }
     }
     static int color(String id) {
+        if(id.indexOf('#')>=0) return Tint.color(id)&0xffffff;
         String[] names={"gold","quartz","deepslate","dark_oak","spruce","oak","warped","glass","brick","copper","andesite","stone","white","black","orange","yellow","red","blue","green","sand","iron"};
         int[] colors={0xffca49,0xfff8e4,0x495265,0x754934,0x925f3b,0xd8a360,0x33a998,0x91e6ea,0xb35d46,0xc87851,0xa9b0be,0x999fa8,0xfafafa,0x292c33,0xf08a32,0xf2ce40,0xe74937,0x3f72db,0x5ba845,0xeed399,0xceced4};
         for(int i=0;i<names.length;i++) if(id.contains(names[i])) return colors[i];

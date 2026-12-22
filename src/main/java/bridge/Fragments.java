@@ -55,7 +55,7 @@ final class Fragments {
         if(old.tiles().size()!=c.boxes()) return false;
         var remaining=new ArrayList<Volumes.Occupied>();
         for(var e:c.parts().entrySet()) for(var b:e.getValue())
-            remaining.add(new Volumes.Occupied(scale(b,c.grid(),g),e.getKey(),-1));
+            remaining.add(new Volumes.Occupied(scale(b,c.grid(),g),Tint.base(e.getKey()),Tint.color(e.getKey())));
         for(var t:old.tiles()) if(!remaining.remove(new Volumes.Occupied(scale(t.box(),old.grid(),g),t.material(),t.color()))) return false;
         return remaining.isEmpty();
     }

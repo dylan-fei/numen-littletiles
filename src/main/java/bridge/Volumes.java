@@ -43,8 +43,7 @@ final class Volumes {
         if(mode.equals("resume")) {
             short[] existing=new short[wanted.length];
             for(var entry:current.tiles) {
-                if(entry.color!=-1) throw new IllegalArgumentException("Tinted cell differs");
-                Short id=index.get(entry.material);
+                Short id=index.get(Tint.key(entry.material,entry.color));
                 if(id==null) throw new IllegalArgumentException("Existing cell differs at "+desired.x()+","+desired.y()+","+desired.z());
                 paint(existing,g,current.grid,entry.box,id);
             }

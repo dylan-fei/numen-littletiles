@@ -32,7 +32,7 @@ final class Site {
         BlockPos pos() { return new BlockPos(cell.x(),cell.y(),cell.z()); }
     }
     static BlockState material(String id) {
-        var state=BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(id))
+        var state=BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(Tint.base(id)))
             .orElseThrow(()->new IllegalArgumentException("Unknown material "+id)).defaultBlockState();
         if(state.isAir() || !LittleAction.isBlockValid(state)) throw new IllegalArgumentException("Invalid LittleTiles material "+id);
         return state;
@@ -115,7 +115,7 @@ final class Site {
         change.cell.parts().forEach((id,part)->{
             List<LittleBox> boxes=new ArrayList<>(part.size());
             part.forEach(b->boxes.add(box(b)));
-            group.addTileFast(grid,new LittleTile(material(id),-1,boxes));
+            group.addTileFast(grid,new LittleTile(material(id),Tint.color(id),boxes));
         });
         var origin=new PlacementPosition(change.pos(),new LittleVecGrid(),Facing.UP);
         var preview=PlacementPreview.create(player.serverLevel(),group,PlacementMode.ALL,origin);
