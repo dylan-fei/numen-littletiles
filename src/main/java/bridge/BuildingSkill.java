@@ -24,7 +24,7 @@ final class BuildingSkill {
     private final String introduction;
     // ServerCall exposes a companion, not a transport session ID. Use the companion's
     // lifetime and its owner's current login, without retaining disconnected players.
-    private record Receipt(int login, long sequence, String fingerprint) {}
+    private record Receipt(int login, long sequence, Map<String,Object> settings) {}
     private final Map<Object,Receipt> receipts = new WeakHashMap<>();
     private final AtomicLong counter = new AtomicLong();
 
@@ -53,6 +53,10 @@ final class BuildingSkill {
     }
 
     CompletableFuture<Limits> deliver(ServerCall call) {
+        return deliver(call,false);
+    }
+
+    CompletableFuture<Limits> deliver(ServerCall call,boolean returnsLimits) {
         var player=call.her();
         var server=player.serverLevel().getServer();
         var owner=player.resolveOwnerPlayer();
@@ -66,28 +70,28 @@ final class BuildingSkill {
         }));
         read.whenCompleteAsync((limits,error)->{
             if(player.isRemoved() || Bridge.skill!=this || player.resolveOwnerPlayer()!=owner) return;
-            String status=error==null?limits.describe(Bridge.availableGrids()):problem(error);
-            deliver(player,login,sequence,status,text->
+            Map<String,Object> settings=error==null?limits.settings(Bridge.availableGrids()):Map.of("error",problem(error));
+            deliver(player,login,sequence,settings,returnsLimits,text->
                 api.emit(player,EVENT,Map.of("skill",NAME),text,false));
         },server);
         return read;
     }
 
-    synchronized void deliver(Object companion,int login,long sequence,String status,Consumer<String> send) {
+    synchronized void deliver(Object companion,int login,long sequence,Map<String,Object> settings,
+                              boolean returnsLimits,Consumer<String> send) {
         Receipt previous=receipts.get(companion);
         if(previous!=null && previous.sequence>=sequence) return;
-        // Worker availability fluctuates with load, even if every setting stays unchanged.
-        String fingerprint=status.replaceFirst(" 当前线程预算=[0-9]+", "");
-        if(previous==null || previous.login!=login)
-            send.accept(status.isEmpty()?introduction:status+"\n"+introduction);
-        else if(!previous.fingerprint.equals(fingerprint)) {
-            // Keep grid maps together even when the capacity list contains spaces.
-            String boundary=" (?=[^0-9 =,{}][^ =,{}]*=)";
-            var fields=new java.util.LinkedHashSet<>(java.util.List.of(fingerprint.split(boundary)));
-            fields.removeAll(java.util.List.of(previous.fingerprint.split(boundary)));
-            String delta=String.join(" ",fields);
-            send.accept(delta.isBlank()?status:delta);
+        boolean first=previous==null || previous.login!=login;
+        String message="";
+        if(settings.containsKey("error")) {
+            if(first || !previous.settings.equals(settings)) message=settings.get("error").toString();
+        } else if(!returnsLimits) {
+            // A failed read cannot provide a baseline for a settings diff.
+            message=first || previous.settings.containsKey("error")
+                ? Limits.summary(settings) : Limits.changes(settings,previous.settings);
         }
-        receipts.put(companion,new Receipt(login,sequence,fingerprint));
+        if(first) message=message.isEmpty()?introduction:message+"\n"+introduction;
+        if(!message.isEmpty()) send.accept(message);
+        receipts.put(companion,new Receipt(login,sequence,settings));
     }
 }

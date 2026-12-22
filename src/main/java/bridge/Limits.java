@@ -58,19 +58,56 @@ final class Limits {
     List<Integer> grids(List<Integer> installed) {
         return installed.stream().filter(g->g>0 && g<=grid && Integer.bitCount(g)==1 && capacity(g)>0).toList();
     }
-    String describe(List<Integer> installed) {
+    // Stable values only. The live worker budget belongs to an explicit limits() query.
+    static final String GRID_CAPS="可用网格→理论最大包围格数";
+    Map<String,Object> settings(List<Integer> installed) {
         Map<Integer,Integer> effective=new LinkedHashMap<>();
         for(int g:grids(installed)) effective.put(g,capacity(g));
-        return "每个草稿或分区 maxAxis="+axis+" maxBlocks="+blocks+" maxSamples="+samples+
-            " maxGrid="+grid+" 可用网格→理论最大包围格数="+effective+
-            " maxRules="+rules+" maxMaterials="+materials+" maxRuleChars="+chars+" maxExpressionTokens="+tokens+
-            " maxBoxes="+boxes+" maxBoxesPerBlock="+Math.min(boxes,perCell)+" maxExistingBoxes="+existing+
-            " maxWorkers="+workers+" 当前线程预算="+Workers.parallelism()+" 计划预算字节="+memory+
-            " maxModelMiB="+(modelBytes>>20)+" maxImportMiB="+(importBytes>>20)+
-            " globalMemoryMiB="+(globalMemory>>20)+" agentMemoryMiB="+(agentMemory>>20)+
-            " maxConcurrentParts="+concurrentParts+" commandWindow="+commandWindow+
-            " maxProjectParts="+(parts==0?"不限制":parts)+" writeMode="+(options.single()?"single":"batched")+
-            " singleMaxBlocks="+options.singleLimit()+" blocksPerTick="+options.batch()+" microsPerTick="+options.micros()+
+        var fields=new LinkedHashMap<String,Object>();
+        fields.put("maxAxis",axis);
+        fields.put("maxBlocks",blocks);
+        fields.put("maxSamples",samples);
+        fields.put("maxGrid",grid);
+        fields.put(GRID_CAPS,Collections.unmodifiableMap(effective));
+        fields.put("maxRules",rules);
+        fields.put("maxMaterials",materials);
+        fields.put("maxRuleChars",chars);
+        fields.put("maxExpressionTokens",tokens);
+        fields.put("maxBoxes",boxes);
+        fields.put("maxBoxesPerBlock",Math.min(boxes,perCell));
+        fields.put("maxExistingBoxes",existing);
+        fields.put("maxWorkers",workers);
+        fields.put("计划预算字节",memory);
+        fields.put("maxModelMiB",modelBytes>>20);
+        fields.put("maxImportMiB",importBytes>>20);
+        fields.put("globalMemoryMiB",globalMemory>>20);
+        fields.put("agentMemoryMiB",agentMemory>>20);
+        fields.put("maxConcurrentParts",concurrentParts);
+        fields.put("commandWindow",commandWindow);
+        fields.put("maxProjectParts",parts==0?"不限制":parts);
+        fields.put("writeMode",options.single()?"single":"batched");
+        fields.put("singleMaxBlocks",options.singleLimit());
+        fields.put("blocksPerTick",options.batch());
+        fields.put("microsPerTick",options.micros());
+        return Collections.unmodifiableMap(fields);
+    }
+    static String summary(Map<String,Object> fields) {
+        var text=new StringJoiner(" ","单稿/分区 ","");
+        for(String key:List.of("maxAxis","maxBlocks","maxSamples",GRID_CAPS,"maxRules",
+                "maxBoxes","maxBoxesPerBlock","writeMode"))
+            text.add(key+"="+fields.get(key));
+        if("single".equals(fields.get("writeMode"))) text.add("singleMaxBlocks="+fields.get("singleMaxBlocks"));
+        return text.toString();
+    }
+    static String changes(Map<String,Object> fields,Map<String,Object> previous) {
+        var text=new StringJoiner(" ");
+        fields.forEach((key,value)->{
+            if(!value.equals(previous.get(key))) text.add(key+"="+value);
+        });
+        return text.toString();
+    }
+    String describe(List<Integer> installed) {
+        return "每个草稿或分区 "+changes(settings(installed),Map.of())+" 当前线程预算="+Workers.parallelism()+
             "。实际还受几何复杂度、可用资源和游戏权限限制。优先 workspace.stage，超额时自动分区并返回 p- 编号。";
     }
     static class PartitionFull extends IllegalArgumentException {

@@ -48,18 +48,18 @@ public final class Bridge {
 
     @Fn("List grid resolutions enabled by LittleTiles and supported by the bridge.")
     public static Pending<List<Integer>> grids(ServerCall call) {
-        return query(call,l->l.grids(availableGrids()));
+        return query(call,false,l->l.grids(availableGrids()));
     }
 
     @Fn("Read current configuration, effective block caps by grid, per-part limits and commit settings.")
     public static Pending<String> limits(ServerCall call) {
-        return query(call,l->l.describe(availableGrids()));
+        return query(call,true,l->l.describe(availableGrids()));
     }
 
-    private static <T> Pending<T> query(ServerCall call,java.util.function.Function<Limits,T> fn) {
+    private static <T> Pending<T> query(ServerCall call,boolean returnsLimits,java.util.function.Function<Limits,T> fn) {
         Pending<T> response=Pending.create();
         var server=call.her().serverLevel().getServer();
-        skill.deliver(call).whenCompleteAsync((l,error)->{
+        skill.deliver(call,returnsLimits).whenCompleteAsync((l,error)->{
             try {
                 if(error!=null) response.fail(invalid(BuildingSkill.problem(error)));
                 else response.complete(fn.apply(l));

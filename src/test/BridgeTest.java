@@ -85,11 +85,12 @@ public class BridgeTest {
         String guide = ApiSearch.search("select:littletiles",5,null);
         List<String> messages = new ArrayList<>();
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
-        skill.deliver(a,1,1,"",messages::add);
-        skill.deliver(a,1,2,"",messages::add);
+        var settings=Limits.DEFAULT.settings(List.of(8,16,32));
+        skill.deliver(a,1,1,settings,true,messages::add);
+        skill.deliver(a,1,2,settings,false,messages::add);
         assert messages.size()==1;
-        skill.deliver(b,1,3,"",messages::add);
-        skill.deliver(a,1,4,"",messages::add);
+        skill.deliver(b,1,3,settings,true,messages::add);
+        skill.deliver(a,1,4,settings,false,messages::add);
         assert messages.size()==2 && messages.getFirst().equals(messages.getLast());
         DeliveryTest.run();
         String body = DisclosureTest.run(messages.getFirst(),guide);
