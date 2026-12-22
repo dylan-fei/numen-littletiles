@@ -116,6 +116,13 @@ final class Construction implements Task {
             return;
         }
         CompletableFuture<Studio.Draft> ready;
+        if(order.edit instanceof Scene.Audit a) {
+            loading=Workers.async(()->Studio.io(()->{
+                var d=studio.load(Design.resolve(studio,a.id()));
+                return new Prepared(null,null,Quality.audit(d.spec(),d.plan()),List.of(),List.of());
+            }));
+            return;
+        }
         if(order.edit instanceof Scene.Patch a) {
             prepare(Region.patch(studio,a,()->cancelled));
             return;
@@ -184,7 +191,7 @@ final class Construction implements Task {
                         order.edit instanceof Scene.Patch||order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
                     reservation=Resources.reserve(player.getUUID(),limits,order.spec!=null&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
-                        if(order.mode.equals("inspect")||preview||order.edit instanceof Scene.Find||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
+                        if(order.mode.equals("inspect")||preview||order.edit instanceof Scene.Audit||order.edit instanceof Scene.Find||order.edit instanceof Design.View||order.edit instanceof Design.Bind||order.edit instanceof Design.Catalog||order.edit instanceof Design.Tree)
                             throw new IllegalStateException("Geometry budget busy. Retry after the current task.");
                         phase="waiting for memory";
                         return TaskState.RUNNING;

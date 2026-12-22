@@ -8,6 +8,11 @@ public final class Scene {
     public static Job<Bridge.Report> project(ServerCall call,Workspace.Id a) {
         return Job.of(new Construction.Order(call,"texture",null,a.id()));
     }
+    public record Audit(String id) {}
+    @Fn("Check draft bounds, density, ground contact and disconnected islands. Block-level heuristic only.")
+    public static Pending<Bridge.Report> audit(ServerCall call,Audit a) {
+        return call.sync(new Construction.Order(call,a));
+    }
     public record Patch(String id,int x,int y,int z,int width,int height,int depth,String rules) {}
     @Fn("Replace a box in a saved draft. Use world minimum corner, whole-block dimensions and rules in the original global frame. Empty matches clear the selected region. Saves a new draft.")
     public static Job<Bridge.Report> patch(ServerCall call,Patch a) {
