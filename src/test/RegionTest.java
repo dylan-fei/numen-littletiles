@@ -32,6 +32,10 @@ final class RegionTest {
             var a=pieces.get(i); var b=direct.get(i);
             assert a.x()==b.x()&&a.y()==b.y()&&a.z()==b.z()&&a.id().equals(b.id())&&Arrays.equals(a.coords(),b.coords());
         }
+        var image=Preview.camera(small,new Scene.Camera("p-"+p.id(),-51,36,640));
+        var directImage=Preview.camera(s,new Scene.Camera(edited.id(),309,36,640));
+        assert Files.mismatch(small.base.resolve(image),s.base.resolve(directImage))==-1;
+        assert javax.imageio.ImageIO.read(s.base.resolve(directImage).toFile()).getWidth()==640;
         var close=Focus.render(small,"p-"+p.id(),-1,3,1,2,2,2,"front");
         var whole=Focus.render(s,edited.id(),-1,3,1,2,2,2,"front");
         assert Files.mismatch(small.base.resolve(close),s.base.resolve(whole))==-1;

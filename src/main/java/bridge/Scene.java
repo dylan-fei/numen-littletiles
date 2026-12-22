@@ -36,6 +36,11 @@ public final class Scene {
     public static Pending<Bridge.Report> audit(ServerCall call,Audit a) {
         return call.sync(new Construction.Order(call,a));
     }
+    public record Camera(String id,int azimuth,int elevation,int width) {}
+    @Fn("Orbit a saved design in degrees. Azimuth 0 looks from +Z. Elevation 0..90 and PNG width 320..1920. Read details for the path.")
+    public static Job<Bridge.Report> camera(ServerCall call,Camera a) {
+        return Job.of(new Construction.Order(call,a));
+    }
     public record Patch(String id,int x,int y,int z,int width,int height,int depth,String rules) {}
     @Fn("Replace a box in a saved draft. Use world minimum corner, whole-block dimensions and rules in the original global frame. Empty matches clear the selected region. Saves a new draft.")
     public static Job<Bridge.Report> patch(ServerCall call,Patch a) {

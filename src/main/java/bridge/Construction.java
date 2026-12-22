@@ -129,6 +129,10 @@ final class Construction implements Task {
             revision=new RevisionRun(studio,change);
             return;
         }
+        if(order.edit instanceof Scene.Camera a) {
+            loading=Workers.async(()->Studio.io(()->new Prepared(null,null,Preview.camera(studio,a),List.of(),List.of())));
+            return;
+        }
         if(order.edit instanceof Scene.Audit a) {
             loading=Workers.async(()->Studio.io(()->{
                 var d=studio.load(Design.resolve(studio,a.id()));

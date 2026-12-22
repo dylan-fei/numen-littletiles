@@ -9,10 +9,10 @@ import javax.imageio.ImageIO;
 
 /** CPU orthographic rendering with a depth buffer. Never touches Minecraft or OpenGL. */
 final class Preview {
-    private static final int W=960,H=768;
-    private final BufferedImage img=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
-    private final int[] pixels=((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
-    private final float[] depth=new float[W*H];
+    private final int W,H;
+    private final BufferedImage img;
+    private final int[] pixels;
+    private final float[] depth;
     private final double ax,az,bx,by,bz,cx,cy,cz,scale,mx,my,mz;
 
     record Marker(double x,double y,double z) {}
@@ -34,9 +34,14 @@ final class Preview {
     }
 
     Preview(Plan.Spec s,int view) {
+        this(s,view==0?.68:view==1?Math.PI+.68:0,view==2?Math.PI/2:view==3?0:.52,960);
+    }
+    private Preview(Plan.Spec s,double yaw,double tilt,int width) {
+        W=width; H=width*4/5;
+        img=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+        pixels=((java.awt.image.DataBufferInt)img.getRaster().getDataBuffer()).getData();
+        depth=new float[W*H];
         mx=s.ox()+s.sx()*.5; my=s.oy()+s.sy()*.5; mz=s.oz()+s.sz()*.5;
-        double yaw=view==0?.68:view==1?Math.PI+.68:0;
-        double tilt=view==2?Math.PI/2:view==3?0:.52;
         ax=Math.cos(yaw); az=-Math.sin(yaw);
         bx=Math.sin(yaw)*Math.sin(tilt); by=-Math.cos(tilt); bz=ax*Math.sin(tilt);
         cx=Math.sin(yaw)*Math.cos(tilt); cy=Math.sin(tilt); cz=ax*Math.cos(tilt);
@@ -49,6 +54,35 @@ final class Preview {
         g.setColor(new Color(0x496073));
         for (int i=0;i<W;i+=32) for(int j=0;j<H;j+=32) g.fillRect(i,j,1,1);
         g.dispose();
+    }
+    static String camera(Studio studio,Scene.Camera args) throws Exception {
+        if(args.width()<320||args.width()>1920||args.elevation()<0||args.elevation()>90)
+            throw new IllegalArgumentException("Use width 320..1920 and elevation 0..90 degrees");
+        var projects=new ProjectFiles(studio);
+        var index=args.id().startsWith("p-")?projects.open(args.id().substring(2)):null;
+        var draft=index==null?studio.load(Design.resolve(studio,args.id())):null;
+        var spec=index==null?draft.spec():index.bounds();
+        int angle=Math.floorMod(args.azimuth(),360);
+        var dir=index==null?draft.dir():index.dir();
+        var target=dir.resolve("camera-"+angle+"-"+args.elevation()+"-"+args.width()+".png");
+        int w=args.width(),h=w*4/5;
+        var view=new Preview(spec,Math.toRadians(angle),Math.toRadians(args.elevation()),w<=960?w*2:w);
+        if(index==null) view.include(draft.plan());
+        else for(String part:index.ids()) view.include(projects.parts.load(part).plan());
+        BufferedImage output=view.img;
+        if(view.W!=w) {
+            output=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
+            var graphics=output.createGraphics();
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(view.img,0,0,w,h,null);
+            graphics.dispose();
+        }
+        var tmp=java.nio.file.Files.createTempFile(dir,".camera-",".png");
+        try {
+            if(!ImageIO.write(output,"png",tmp.toFile())) throw new IOException("No PNG encoder");
+            java.nio.file.Files.move(tmp,target,java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally { java.nio.file.Files.deleteIfExists(tmp); }
+        return studio.relative(target);
     }
     private void face(double axp,double ayp,double ad,double bxp,double byp,double bd,double cxp,double cyp,double cd,int rgb,boolean triangle) {
         double ux=bxp-axp,uy=byp-ayp,vx=cxp-axp,vy=cyp-ayp;
@@ -148,7 +182,7 @@ final class Preview {
     static void patch(Plan.Spec s,Plan model,Path output,int view,Path old,Plan.Spec dirty) throws IOException {
         var preview=new Preview(s,view);
         var image=ImageIO.read(old.toFile());
-        if(image==null||image.getWidth()!=W||image.getHeight()!=H) {
+        if(image==null||image.getWidth()!=preview.W||image.getHeight()!=preview.H) {
             render(s,model,output,view); return;
         }
         Rectangle area=preview.area(dirty.ox(),dirty.oy(),dirty.oz(),dirty.sx(),dirty.sy(),dirty.sz());
@@ -161,7 +195,7 @@ final class Preview {
             });
         }
         Graphics2D g=preview.img.createGraphics();
-        var unchanged=new java.awt.geom.Area(new Rectangle(0,42,W,H-84));
+        var unchanged=new java.awt.geom.Area(new Rectangle(0,42,preview.W,preview.H-84));
         unchanged.subtract(new java.awt.geom.Area(area));
         g.setClip(unchanged); g.drawImage(image,0,0,null); g.dispose();
         preview.finish(s,output,view,model.cells().size(),model.boxes());
