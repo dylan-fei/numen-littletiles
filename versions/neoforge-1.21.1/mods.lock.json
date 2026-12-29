@@ -1,0 +1,15 @@
+{
+  "numen": {
+    "url": "https://github.com/Dwinovo/minecraft-numen/releases/download/v0.1.6-1.21.1-beta/numen-neoforge-1.21.1-0.1.6-beta.jar",
+    "sha256": "4ca445a4d969acef91f9d90fc7ed6d5d07c7b3c133ccf0e64f19953791e2df71",
+    "embedded": "META-INF/jarjar/com.dwinovo.numen.numen_minecraft-neoforge-1.21.1-0.1.6-beta.jar"
+  },
+  "littletiles": {
+    "url": "https://cdn.modrinth.com/data/RCRxC1tD/versions/hUobubUF/LittleTiles_BETA_v1.6.0-pre245_mc1.21.1.jar",
+    "sha256": "7c69d263f45cff8c1cd3ebbe6b82b590cc98c6584e412558309481e860731607"
+  },
+  "creativecore": {
+    "url": "https://cdn.modrinth.com/data/OsZiaDHq/versions/7vkRUaIC/CreativeCore_NEOFORGE_v2.13.58_mc1.21.1.jar",
+    "sha256": "86735c7895658d6cdfb39495551fcea2255e620618af4a1fe04d8f2383d55d2e"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "numen": {
+    "url": "https://github.com/Dwinovo/minecraft-numen/releases/download/v0.1.8-beta/numen-forge-1.20.1-0.1.8-beta-all.jar",
+    "sha256": "3899ed42ae9123aa0dc35aa016a0c08fc2f3acd067cd5cbbcc72cbc0f762dd91",
+    "embedded": "META-INF/jarjar/numen_minecraft-forge-1.20.1-0.1.8-beta.jar"
+  },
+  "littletiles": {
+    "url": "https://cdn.modrinth.com/data/RCRxC1tD/versions/sBbUjEhq/LittleTiles_BETA_v1.6.0-pre161_mc1.20.1.jar",
+    "sha256": "365cfb137e0f3a95f605b45fea82040afb0ac4fa1a0fc0deaeaf59cb35e8bae4"
+  },
+  "creativecore": {
+    "url": "https://cdn.modrinth.com/data/OsZiaDHq/versions/QH9hVcPi/CreativeCore_FORGE_v2.12.30_mc1.20.1.jar",
+    "sha256": "f2def8738d5c8d71aa2fc4522000f64592abd164dc4f9fcc897d7069303f3ffb"
+  }
+}

@@ -1,0 +1,47 @@
+import net.neoforged.moddevgradle.legacyforge.tasks.RemapJar
+
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+legacyForge {
+    enable {
+        forgeVersion = '1.20.1-47.4.10'
+        disableRecompilation = true
+    }
+    addModdingDependenciesTo(sourceSets.test)
+    mods {
+        numen_littletiles { sourceSet sourceSets.main }
+    }
+}
+
+apply from: rootProject.file('gradle/mods.gradle')
+apply from: rootProject.file('gradle/bridge.gradle')
+
+// The four inputs are verified local files, including the nested Numen plugin.
+// Use the legacy plugin's SRG -> official operation explicitly for file inputs.
+upstreamJars.each { id, binary ->
+    def mapped = tasks.register("remap${id.capitalize()}", RemapJar) {
+        input.set(binary)
+        destinationDirectory = layout.buildDirectory.dir('mappedMods')
+        archiveFileName = id + '.jar'
+        obfuscation.configureSrgToNamedOperation(remapOperation)
+        libraries.from(upstreamJars.findAll { name, ignored -> name != id }.values())
+    }
+    dependencies.add('implementation', files(mapped.flatMap { it.archiveFile }))
+}
+
+// The generated development JAR contains rewritten bytecode alongside metadata
+// from the original Forge distribution. Give the plain JVM the generated classes
+// as a separate test input. Neither upstream artifacts nor the mod JAR are edited.
+def game = tasks.named('createMinecraftArtifacts').flatMap { it.gameJarArtifact }
+def testGame = tasks.register('testGameClasses', Jar) {
+    from(game.map { zipTree(it) }) { include '**/*.class' }
+    archiveFileName = 'mapped-game-classes.jar'
+    destinationDirectory = layout.buildDirectory.dir('testFixtures')
+}
+tasks.named('bridgeTest') {
+    classpath = (sourceSets.test.runtimeClasspath - files(game)) + files(testGame)
+}

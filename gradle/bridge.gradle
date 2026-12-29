@@ -1,0 +1,128 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.ByteBuffer
+import java.util.zip.ZipFile
+
+def legacy = project.name.startsWith('forge-')
+def javaLevel = java.toolchain.languageVersion.get().asInt()
+def modVersion = project.version.toString()
+def suffix = project.name
+def descriptor = legacy ? 'META-INF/mods.toml' : 'META-INF/neoforge.mods.toml'
+def packaged = tasks.named(legacy ? 'reobfJar' : 'jar')
+def releaseName = "numen-littletiles-${suffix}-${modVersion}.jar"
+
+base.archivesName = "numen-littletiles-${suffix}"
+sourceSets {
+    main {
+        java.setSrcDirs([rootProject.file('src/main/java'), 'java'])
+        resources.setSrcDirs([rootProject.file('src/main/resources'), 'resources'])
+    }
+    test {
+        java.setSrcDirs([rootProject.file('src/test'), 'test'])
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = javaLevel
+    options.compilerArgs.addAll(['-parameters', '-proc:none'])
+}
+
+tasks.named('processResources') {
+    inputs.property('bridgeVersion', modVersion)
+    filteringCharset = 'UTF-8'
+    filesMatching(descriptor) {
+        filter { String line -> line.replace('@VERSION@', modVersion) }
+    }
+}
+
+tasks.named('jar') {
+    from(rootProject.projectDir) {
+        include 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'LICENSES/**'
+    }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+// The assertion-based suite reads examples relative to its working directory.
+// Give each target a private sandbox even when Gradle runs projects in parallel.
+def testHome = layout.buildDirectory.dir('regression')
+def fixtures = tasks.register('prepareRegression', Sync) {
+    into testHome
+    from(rootProject.projectDir) {
+        include 'examples/**', 'src/main/resources/numen/**', 'numen-littletiles.properties'
+    }
+}
+
+def regression = tasks.register('bridgeTest', JavaExec) {
+    group = 'verification'
+    description = 'Run the bridge integration and geometry suite against real upstream classes.'
+    dependsOn fixtures, tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'bridge.BridgeTest'
+    enableAssertions = true
+    maxHeapSize = '2G'
+    systemProperty 'file.encoding', 'UTF-8'
+    systemProperty 'java.awt.headless', 'true'
+    workingDir testHome.get().asFile
+    doFirst { new File(workingDir, 'build').mkdirs() }
+}
+tasks.named('test') {
+    dependsOn regression
+    // BridgeTest is a standalone assertion runner, not a JUnit test.
+    exclude '**/*'
+}
+
+def runtimeJar = packaged.flatMap { it.archiveFile }
+def pages = rootProject.fileTree('src/main/resources/numen/skills') { include '**/*.md' }
+def verify = tasks.register('verifyModJar') {
+    group = 'verification'
+    dependsOn packaged
+    inputs.file(runtimeJar)
+    inputs.files(pages)
+    doLast {
+        new ZipFile(runtimeJar.get().asFile).withCloseable { zip ->
+            def entries = zip.entries().collect { it.name }
+            def descriptors = entries.findAll { it ==~ /META-INF\/(neoforge\.)?mods\.toml/ }
+            if (descriptors != [descriptor]) throw new GradleException("Wrong loader metadata: ${descriptors}")
+            def toml = zip.getInputStream(zip.getEntry(descriptor)).getText('UTF-8')
+            if (!toml.contains('version="' + modVersion + '"') || !toml.contains('[' + suffix.split('-')[1] + ']'))
+                throw new GradleException('Wrong mod or Minecraft version')
+            def required = ['LICENSE','THIRD_PARTY_NOTICES.md','bridge/Platform.class','bridge/CameraAccess.class',
+                'numen/modules/littletiles/builder.lua']
+            pages.each { required.add('numen/skills/littletiles/littletiles-building/' + it.name) }
+            if (!entries.containsAll(required)) throw new GradleException("Missing entries: ${required - entries}")
+            for (String entry : entries) {
+                if (entry.endsWith('.jar') || entry.endsWith('Test.class') ||
+                        (entry.endsWith('.class') && !entry.startsWith('bridge/')))
+                    throw new GradleException("Unexpected dependency or fixture: ${entry}")
+                if (!entry.endsWith('.class')) continue
+                def bytes = zip.getInputStream(zip.getEntry(entry)).bytes
+                if (ByteBuffer.wrap(bytes).getShort(6) != javaLevel + 44)
+                    throw new GradleException("Wrong Java bytecode: ${entry}")
+                if (entry == 'bridge/CameraAccess.class') {
+                    def constants = new String(bytes, 'ISO-8859-1')
+                    if (!(legacy ? constants.contains('m_274561_') : constants.contains('containing')))
+                        throw new GradleException('CameraAccess is not in the expected Minecraft runtime namespace')
+                }
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn verify }
+
+def outputJar = rootProject.layout.buildDirectory.file("libs/${releaseName}")
+def release = tasks.register('releaseJar') {
+    group = 'build'
+    dependsOn tasks.named('check')
+    inputs.file(runtimeJar)
+    outputs.file(outputJar)
+    doLast {
+        def output = outputJar.get().asFile.toPath()
+        Files.createDirectories(output.parent)
+        Files.copy(runtimeJar.get().asFile.toPath(), output, StandardCopyOption.REPLACE_EXISTING)
+        logger.lifecycle("Verified build/libs/${releaseName}")
+    }
+}
+tasks.named('build') { dependsOn release }

@@ -14,6 +14,8 @@ Numen × LittleTiles is an independent community bridge. The [MIT License](LICEN
 | [Minecraft Forge](https://github.com/MinecraftForge/MinecraftForge/tree/1.20.x) | [Forge license](https://github.com/MinecraftForge/MinecraftForge/blob/1.20.x/LICENSE.txt) | 1.20.1 events, packets, loading and rendering / 事件、网络、加载与渲染 |
 | [ForgeAutoRenamingTool](https://github.com/MinecraftForge/ForgeAutoRenamingTool) and [SrgUtils](https://github.com/MinecraftForge/SrgUtils) | Upstream terms apply / 适用上游条款 | Local name mapping during the Forge build only / 仅用于本地 Forge 构建映射 |
 | [NeoForge](https://github.com/neoforged/NeoForge/tree/1.21.1) and [EventBus](https://github.com/neoforged/Bus) | LGPL-2.1 | Mod lifecycle, events, networking and rendering / 模组生命周期、事件、网络和渲染 |
+| [Gradle Wrapper 8.14.3](https://github.com/gradle/gradle/tree/v8.14.3/gradle/wrapper) | [Apache-2.0](LICENSES/Apache-2.0.txt) | Wrapper scripts and bootstrap JAR in the source distribution only / 仅在源码包内提供启动脚本及 Wrapper JAR |
+| [ModDevGradle](https://github.com/neoforged/ModDevGradle) | Upstream terms apply / 适用上游条款 | Resolves and maps development artifacts locally / 本地准备开发环境和映射 |
 | [FancyModLoader](https://github.com/neoforged/FancyModLoader) | MIT | Mod loading / 模组加载 |
 | [Gson](https://github.com/google/gson) by Google | Apache-2.0 | glTF JSON parsing / glTF 数据解析 |
 | [LuaJ](https://github.com/luaj/luaj) as provided by Numen | MIT, see LICENSE_numen-lua in Numen | Lua sandbox used in tests / 测试用 Lua 沙箱 |

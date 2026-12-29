@@ -1,0 +1,69 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+// Numen's release JAR includes its engine and embeds the Minecraft plugin.
+// Pin complete releases so compile and test use the same binaries as players.
+static String sha256(File file) {
+    def digest = MessageDigest.getInstance('SHA-256')
+    file.withInputStream { input ->
+        byte[] buffer = new byte[64 * 1024]
+        for (int n; (n = input.read(buffer)) != -1;) digest.update(buffer, 0, n)
+    }
+    digest.digest().encodeHex().toString()
+}
+
+def locked = new groovy.json.JsonSlurper().parse(file('mods.lock.json'))
+def cache = layout.projectDirectory.dir('.gradle/bridge-upstream')
+def offline = gradle.startParameter.offline
+def resolveMods = tasks.register('resolveMods') {
+    group = 'build setup'
+    description = 'Verify the pinned releases and extract Numen’s Minecraft plugin for compilation.'
+    inputs.file('mods.lock.json')
+    outputs.dir(cache)
+    outputs.upToDateWhen { false }
+    doLast {
+        File folder = cache.asFile
+        folder.mkdirs()
+        locked.each { name, artifact ->
+            File destination = new File(folder, name + '.jar')
+            if (destination.isFile() && sha256(destination) == artifact.sha256) return
+            if (offline) throw new GradleException("Missing or invalid ${name} JAR in offline mode")
+            logger.lifecycle("Fetching ${name} from ${artifact.url}")
+            def uri = URI.create(artifact.url)
+            if (uri.scheme != 'https') throw new GradleException("Expected HTTPS for ${name}")
+            File temp = new File(folder, name + '.part')
+            try {
+                for (int attempt = 1; ; attempt++) {
+                    try {
+                        def connection = uri.toURL().openConnection()
+                        connection.connectTimeout = 30000
+                        connection.readTimeout = 90000
+                        connection.setRequestProperty('User-Agent','Numen-LittleTiles-Bridge/Gradle')
+                        connection.inputStream.withCloseable {
+                            Files.copy(it, temp.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        }
+                        break
+                    } catch (IOException failure) {
+                        if (attempt >= 3) throw failure
+                        Thread.sleep(1000L * attempt)
+                    }
+                }
+                if (sha256(temp) != artifact.sha256) throw new GradleException("SHA-256 mismatch for ${name}")
+                Files.move(temp.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally { Files.deleteIfExists(temp.toPath()) }
+        }
+        new ZipFile(new File(folder, 'numen.jar')).withCloseable { jar ->
+            def plugin = jar.getEntry(locked.numen.embedded)
+            if (!plugin) throw new GradleException('Expected embedded numen_minecraft JAR')
+            jar.getInputStream(plugin).withCloseable { stream ->
+                Files.copy(stream, new File(folder, 'numen_minecraft.jar').toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+}
+
+ext.upstreamJars = ['numen', 'numen_minecraft', 'littletiles', 'creativecore'].collectEntries { name ->
+    [(name): resolveMods.map { cache.file(name + '.jar') }]
+}

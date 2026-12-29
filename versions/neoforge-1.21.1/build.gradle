@@ -1,0 +1,23 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+neoForge {
+    enable {
+        version = '21.1.267'
+        disableRecompilation = true
+    }
+    addModdingDependenciesTo(sourceSets.test)
+    mods {
+        numen_littletiles { sourceSet sourceSets.main }
+    }
+}
+
+apply from: rootProject.file('gradle/mods.gradle')
+apply from: rootProject.file('gradle/bridge.gradle')
+
+dependencies {
+    implementation files(upstreamJars.values())
+}
