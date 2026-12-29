@@ -10,6 +10,7 @@
 /numen-littletiles-workspaces/
 /.gradle/
 *.jar
+!/gradle/wrapper/gradle-wrapper.jar
 *.args
 *.log
 *.iml
@@ -23,3 +24,6 @@ local.properties
 *.key
 .DS_Store
 Thumbs.db
+
+/versions/*/build/
+/versions/*/run/
