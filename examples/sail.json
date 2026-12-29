@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "materials": {
+    "base": "deepslate_tiles#364759",
+    "trim": "gold_block#ebb456",
+    "ivory": "smooth_quartz#fff4de",
+    "jade": "prismarine_bricks#36a9a1",
+    "light": "sea_lantern#fff0bb"
+  },
+  "nodes": {
+    "crown": {
+      "material": "trim",
+      "children": {
+        "front": {
+          "type": "tube",
+          "radius": 0.105,
+          "points": [
+            [-5, 5.8, 3.5],
+            [-1.7, 3.5, 3.5],
+            [1.7, 3.55, 3.5],
+            [5, 5.8, 3.5]
+          ]
+        },
+        "rear": {
+          "type": "tube",
+          "radius": 0.105,
+          "points": [
+            [-5, 5.8, -3.5],
+            [-1.7, 3.5, -3.5],
+            [1.7, 3.55, -3.5],
+            [5, 5.8, -3.5]
+          ]
+        },
+        "side": {
+          "type": "tube",
+          "radius": 0.105,
+          "points": [
+            [-5, 5.8, -3.5],
+            [-5, 4.2, -1.15],
+            [-5, 4.2, 1.15],
+            [-5, 5.8, 3.5]
+          ],
+          "array": {
+            "count": 2,
+            "step": [10, 0, 0]
+          }
+        },
+        "sail": {
+          "type": "patch",
+          "material": "jade",
+          "points": [
+            [-5, 5.8, -3.5],
+            [-1.7, 3.5, -3.5],
+            [1.7, 3.55, -3.5],
+            [5, 5.8, -3.5],
+            [-5, 4.2, -1.15],
+            [-1.7, 8, -1.15],
+            [1.7, 8, -1.15],
+            [5, 4.2, -1.15],
+            [-5, 4.2, 1.15],
+            [-1.7, 8, 1.15],
+            [1.7, 8, 1.15],
+            [5, 4.2, 1.15],
+            [-5, 5.8, 3.5],
+            [-1.7, 3.5, 3.5],
+            [1.7, 3.55, 3.5],
+            [5, 5.8, 3.5]
+          ]
+        }
+      }
+    },
+    "terrace": {
+      "children": {
+        "caps": {
+          "type": "cylinder",
+          "radius": 0.42,
+          "height": 0.18,
+          "material": "trim",
+          "move": [-3.65, 4.72, -2.18],
+          "array": {
+            "count": 2,
+            "step": [7.3, 0, 0]
+          }
+        },
+        "pillar": {
+          "type": "cylinder",
+          "radius": 0.28,
+          "top": 0.16,
+          "height": 4.49,
+          "material": "ivory",
+          "move": [-3.65, 2.72, -2.18],
+          "array": {
+            "count": 2,
+            "step": [7.3, 0, 0]
+          }
+        }
+      },
+      "array": {
+        "count": 2,
+        "step": [0, 0, 4.36]
+      }
+    },
+    "dial": {
+      "move": [0, 2.35, 0],
+      "children": {
+        "sun": {
+          "type": "sphere",
+          "radius": 0.67,
+          "material": "light"
+        },
+        "halo": {
+          "type": "torus",
+          "radius": 1.39,
+          "minor": 0.071,
+          "rotate": [66, 0, 18],
+          "material": "trim",
+          "steps": 48
+        },
+        "disc": {
+          "type": "torus",
+          "radius": 1.18,
+          "minor": 0.081,
+          "rotate": [20, 12, 36],
+          "material": "jade",
+          "steps": 48
+        }
+      }
+    },
+    "pier": {
+      "type": "cylinder",
+      "radius": 0.9,
+      "top": 0.33,
+      "height": 1.28,
+      "material": "trim",
+      "move": [0, 1.17, 0]
+    },
+    "inset": {
+      "type": "cylinder",
+      "radius": 1.44,
+      "height": 0.18,
+      "material": "jade",
+      "move": [0, 0.63, 0]
+    },
+    "deck": {
+      "type": "box",
+      "size": [9, 0.25, 6],
+      "material": "ivory",
+      "move": [0, 0.4375, 0]
+    },
+    "plinth": {
+      "type": "box",
+      "size": [9.5, 0.3125, 6.5],
+      "material": "base",
+      "move": [0, 0.15625, 0]
+    }
+  }
+}

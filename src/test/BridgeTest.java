@@ -125,6 +125,7 @@ public class BridgeTest {
         RawExportTest.run();
         ModelTest.run();
         PaletteTest.run();
+        StudioWorkflowTest.run();
         RegionTest.run();
         QualityTest.run();
         JournalTest.run();

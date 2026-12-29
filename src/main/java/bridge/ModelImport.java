@@ -25,7 +25,7 @@ final class ModelImport {
         for(var t:data.faces())groups.computeIfAbsent(new Key(t.node(),t.material()),k->new ArrayList<>()).add(t);
         require(groups.size()<=s.limits.rules,"Too many mesh partitions");
         var doc=new JsonObject();
-        doc.addProperty("schema",1);
+        doc.addProperty("schema",1.0);
         var palette=new JsonObject();var nodes=new JsonObject();
         doc.add("materials",palette);doc.add("nodes",nodes);
         var info=new StringJoiner("\n");
