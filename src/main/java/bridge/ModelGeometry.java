@@ -48,7 +48,7 @@ record ModelGeometry(RawMesh mesh,List<Part> parts) {
     }
 
     static ModelGeometry build(JsonObject doc,Limits limits,BooleanSupplier stop) {
-        keys(doc,"schema","materials","nodes");
+        keys(doc,"schema","materials","nodes","importNotes");
         require(!doc.has("schema")||number(doc.get("schema"))==1,"Expected scene schema 1");
         var b=new Builder(limits,stop);
         if(doc.has("materials")) for(var e:object(doc,"materials").entrySet()) {
@@ -161,6 +161,7 @@ record ModelGeometry(RawMesh mesh,List<Part> parts) {
                 case "torus" -> "radius minor";
                 case "tube" -> "radius points";
                 case "patch" -> "points";
+                case "mesh" -> "data";
                 default -> throw new IllegalArgumentException("Unknown shape at "+path);
             };
             keys(o,("type move rotate scale array material steps "+params).split(" "));
@@ -209,6 +210,7 @@ record ModelGeometry(RawMesh mesh,List<Part> parts) {
                 }
                 case "tube" -> Surfaces.tube(points(o),positive(o,"radius"),n,emit);
                 case "patch" -> Surfaces.patch(points(o),n,emit);
+                case "mesh" -> ModelImport.triangles(string(o.get("data")),emit);
             }
             require(faces.size()>start,"Degenerate geometry at "+path);
             Bounds bounds;

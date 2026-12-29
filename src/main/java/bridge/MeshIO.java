@@ -77,7 +77,8 @@ final class MeshIO {
         MeshIO mesh=new MeshIO(s.limits,stop);
         mesh.captureMaterials=true;
         mesh.load(s,file);
-        return new MeshMaterials(List.copyOf(mesh.captured),Map.copyOf(mesh.colors),List.copyOf(mesh.warnings));
+        return new MeshMaterials(List.copyOf(mesh.captured),
+            Collections.unmodifiableMap(new LinkedHashMap<>(mesh.colors)),List.copyOf(mesh.warnings));
     }
 
     private void load(Studio s,String file) throws IOException {
