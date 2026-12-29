@@ -12,6 +12,20 @@ This independent community project is distributed under the [MIT License](LICENS
 
 Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 or later including numen_minecraft 0.1.5 or later, LittleTiles 1.6.0-pre245 and CreativeCore 2.13.58. Install one bridge JAR in the mods directory and restart Minecraft. For multiplayer, install compatible versions on both sides. Obtain dependencies separately under their respective licenses.
 
+## Photograph a placed building
+
+`LittleTilesCamera` is a standalone Numen MCP tool on the owner's connected client. Use Numen **0.1.6 or later with picture support**. The bridge still works with 0.1.5, whose MCP transport cannot deliver this image. Give the companion's name and the camera's floating-point world coordinates. See [camera instructions](src/main/resources/numen/skills/littletiles/littletiles-building/camera.md).
+
+```json
+{"companion":"astra","x":12.5,"y":86.75,"z":19.25,"targetX":3,"targetY":82,"targetZ":4,"roll":0,"fov":56,"width":960,"height":540,"chunks":4}
+```
+
+Use the full target triple or provide `yaw` and `pitch`. All angles are degrees. Yaw 0 points south, 90 west. Pitch is positive down and ranges from −90 to 90. Roll tilts the frame. Angles default to zero. Vertical FOV defaults to 70 and accepts 20–120. Width accepts 160–1920, height 90–1920, with a 2,073,600 pixel cap.
+
+The server checks that the caller owns the live companion in the same dimension and is the integrated host or has operator permission level 2. Server properties `cameraChunks` (default 6) and `cameraMaxChunks` (default 16) use horizontal chunk radii of 1–32. A chunk spans 16 blocks. The optional per-shot `chunks` overrides the default. The reply reports requested, server-allowed and actual chunks. The smallest of the approved radius, client view distance and complete loaded rings is used. A missing camera chunk, unavailable first ring, world change or reload aborts the request. No new chunks are requested.
+
+The MCP result includes a JPEG image block. Minecraft renders a separate terrain pass into a private color and depth target using loaded block models, fluids, native LittleTiles quads, client textures and lightmaps. The camera uses its own projection, frustum and chunk buffers. It never rotates or moves players or companions. Work is sliced over frames with a 60-second capture timeout. Moving geometry can change during a shot. The static terrain pass uses a sky-color background and distance fog. It omits entities, special block entity renderers, animated structures, weather, HUD and shader-pack post-processing. Use `scene.camera` for saved drafts, or `model.render` for source geometry.
+
 ## Model before voxelization
 
 [Lua example](examples/model.lua) · [Editable sail pavilion](examples/sail.json) · [Model skill](src/main/resources/numen/skills/littletiles/littletiles-building/model.md)

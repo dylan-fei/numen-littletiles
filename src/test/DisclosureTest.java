@@ -35,7 +35,8 @@ final class DisclosureTest {
             assert !pages.containsKey(path);
             pages.put(path,page);
         }
-        assert pages.size()==11:pages.keySet();
+        assert pages.size()==12:pages.keySet();
+        assert pages.get("camera.md").contains("LittleTilesCamera");
         assert pages.get("model.md").contains("convert(") && pages.get("material.md").contains("match(");
         assert pages.get("paths.md").contains("design.catenary") && !pages.get("paths.md").contains("import_mesh");
         assert pages.get("build.md").contains("获准") && pages.get("build.md").contains("scene.update");

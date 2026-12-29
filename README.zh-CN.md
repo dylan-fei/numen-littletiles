@@ -12,6 +12,20 @@ NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑
 
 目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5 及以上（内嵌的 numen_minecraft 同样要求 0.1.5 及以上）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
 
+## 拍摄已放置的建筑
+
+`LittleTilesCamera` 是伙伴主人客户端上的独立 Numen MCP 工具。图片返回需要**支持图片的 Numen 0.1.6 或更高版本**。0.1.5 仍可使用其他桥接功能，截图调用会明确报告缺少图片接口。[相机技能](src/main/resources/numen/skills/littletiles/littletiles-building/camera.md)按需读取。
+
+```json
+{"companion":"astra","x":12.5,"y":86.75,"z":19.25,"targetX":3,"targetY":82,"targetZ":4,"roll":0,"fov":56,"width":960,"height":540,"chunks":4}
+```
+
+相机位置使用浮点世界坐标。可给出全部三个目标坐标自动对准，或指定 yaw 与 pitch。角度单位为度，yaw 0 朝南、90 朝西，pitch 向下为正，范围 −90 到 90。roll 可倾斜画面。朝向参数默认 0。竖直 FOV 默认 70，范围 20–120。宽度 160–1920，高度 90–1920，默认 960×540，总像素不超过 2,073,600。
+
+服务端核验在线伙伴、主人及维度，要求单人房主或至少二级管理员权限。服务端配置 cameraChunks 默认 6，cameraMaxChunks 默认 16，范围均为 1–32，单位是水平区块半径，每区块 16 格。单次 chunks 覆盖默认值。返回 requested、allowed 和实际 chunks，分别表示请求、服务端允许和实际半径。实际取服务端允许值、客户端视距和完整加载的区块圈数中最小的值。机位或周围第一圈未加载、换世界或重载资源时会拒绝或停止截图，不会强制加载远处区块。
+
+MCP 结果包含 JPEG 图片内容。客户端直接使用已加载方块模型、流体、LittleTiles 原生渲染面、当前纹理和光照贴图，独立执行游戏地形渲染，使用专用投影、视锥、区块缓冲、颜色和深度目标。不会移动或旋转玩家、伙伴或主相机，不修改全局视距。任务分帧执行，拍摄超时为 60 秒。场景在此期间发生变化会影响结果。背景使用天空颜色和距离雾。静态地形通道不包含实体、特殊方块实体渲染器、动态结构、天气、界面和光影包后处理。看草稿请使用 scene.camera，看原始模型请使用 model.render。
+
 ## 先做三维模型，再转 LittleTiles
 
 [Lua 示例](examples/model.lua) · [可编辑帆亭工程](examples/sail.json) · [三维建模技能](src/main/resources/numen/skills/littletiles/littletiles-building/model.md)
