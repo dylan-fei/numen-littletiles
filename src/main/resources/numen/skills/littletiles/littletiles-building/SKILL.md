@@ -15,7 +15,7 @@ Skill 参数示例 `{"skill":"littletiles-building","file":"paths.md"}`。知道
 - `material.md` 材质匹配、贴图与多材质导入。用 material.match。
 - `formula.md` 公式、坐标、网格与多材质。用 formula.preview 试算。
 - `templates.md` 建筑模板与阵列。用 builder.pavilion 起稿。
-- `paths.md` 原生曲线、曲线墙与悬链线。用 design.curve 指定控制点。
+- `paths.md` 曲线、曲线墙与悬链线。用 design.curve 指定控制点。
 - `parts.md` 斜面、变形和组件树。用 design.compose 组合。
 - `projects.md` 大模型与分区。优先 workspace.stage。
 - `mesh.md` 单材质网格、微格 OBJ 与蓝图。

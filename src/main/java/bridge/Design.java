@@ -10,7 +10,7 @@ public final class Design {
     public record Curve(int x,int y,int z,int grid,String material,
                         @Doc("Flat XYZ triples in microcells relative to the world anchor") List<Integer> points,
                         @Doc("linear, cubic, hermite") String interpolation,int thickness) implements NativePaths.Input {}
-    @Fn("Draft a native LittleTiles curve through control points. Thickness in microcells, 1..grid.")
+    @Fn("Draft a LittleTiles curve through control points. Thickness in microcells, 1..grid.")
     @Example("littletiles.design.curve(0,80,0,16,'quartz_block',{0,0,0,32,24,8,64,0,0},'hermite',2)")
     public static Job<Bridge.Report> curve(ServerCall call,Curve args) {
         return Job.of(new Construction.Order(call,args));
@@ -20,7 +20,7 @@ public final class Design {
                             @Doc("XYZ microcell offsets. Min and max along the wall axis set its inclusive span.") List<Integer> points,
                             @Doc("Extrusion axis x, y or z") String axis,
                             @Doc("linear, cubic, hermite") String interpolation,int thickness) implements NativePaths.Input {}
-    @Fn(name="curve_wall",value="Draft a native curve wall. The other two axes describe its path. Thickness expands the full shape in microcells.")
+    @Fn(name="curve_wall",value="Draft a curve wall. The other two axes describe its path. Thickness expands the full shape in microcells.")
     @Example("littletiles.design.curve_wall(0,80,0,16,'stone',{0,0,0,32,0,20,64,47,0},'y','cubic',1)")
     public static Job<Bridge.Report> curveWall(ServerCall call,CurveWall args) {
         return Job.of(new Construction.Order(call,args));
@@ -30,7 +30,7 @@ public final class Design {
                            @Doc("Exactly two XYZ triples, integer microcell offsets from the anchor") List<Integer> points,
                            @Doc("Drop from the lower endpoint in microcells, 0..128") int drop,
                            @Doc("between or beyond") String mode,int thickness) implements NativePaths.Input {}
-    @Fn("Draft a native LittleTiles catenary. The native solver can fall back to a straight line. Inspect the preview.")
+    @Fn("Draft a catenary. Forge uses a compatible solver. A degenerate cable can be straight. Inspect the preview.")
     @Example("littletiles.design.catenary(0,80,0,16,'iron_block',{0,32,0,128,32,0},24,'between',2)")
     public static Job<Bridge.Report> catenary(ServerCall call,Catenary args) {
         return Job.of(new Construction.Order(call,args));

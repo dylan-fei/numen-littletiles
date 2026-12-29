@@ -11,6 +11,8 @@ Numen × LittleTiles is an independent community bridge. The [MIT License](LICEN
 | [Numen and numen_minecraft](https://github.com/Dwinovo/minecraft-numen) by Dwinovo | LGPL-3.0-only for code. See the upstream plugin exception and [asset terms](https://github.com/Dwinovo/minecraft-numen/blob/1.21.1/licenses/ASSETS.txt). | Companion APIs, Lua, permissions and commands / 伙伴接口、脚本、授权和指令 |
 | [LittleTiles](https://github.com/CreativeMD/LittleTiles/tree/1.21) by CreativeMD | LGPL-3.0-only | Tile geometry and placement / 微方块几何和放置 |
 | [CreativeCore](https://github.com/CreativeMD/CreativeCore) by CreativeMD | LGPL-3.0-only | Geometry, vectors and colors / 几何、向量和颜色 |
+| [Minecraft Forge](https://github.com/MinecraftForge/MinecraftForge/tree/1.20.x) | [Forge license](https://github.com/MinecraftForge/MinecraftForge/blob/1.20.x/LICENSE.txt) | 1.20.1 events, packets, loading and rendering / 事件、网络、加载与渲染 |
+| [ForgeAutoRenamingTool](https://github.com/MinecraftForge/ForgeAutoRenamingTool) and [SrgUtils](https://github.com/MinecraftForge/SrgUtils) | Upstream terms apply / 适用上游条款 | Local name mapping during the Forge build only / 仅用于本地 Forge 构建映射 |
 | [NeoForge](https://github.com/neoforged/NeoForge/tree/1.21.1) and [EventBus](https://github.com/neoforged/Bus) | LGPL-2.1 | Mod lifecycle, events, networking and rendering / 模组生命周期、事件、网络和渲染 |
 | [FancyModLoader](https://github.com/neoforged/FancyModLoader) | MIT | Mod loading / 模组加载 |
 | [Gson](https://github.com/google/gson) by Google | Apache-2.0 | glTF JSON parsing / glTF 数据解析 |

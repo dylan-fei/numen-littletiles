@@ -10,7 +10,14 @@ This independent community project is distributed under the [MIT License](LICENS
 
 ## Install
 
-Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 or later including numen_minecraft 0.1.5 or later, LittleTiles 1.6.0-pre245 and CreativeCore 2.13.58. Install one bridge JAR in the mods directory and restart Minecraft. For multiplayer, install compatible versions on both sides. Obtain dependencies separately under their respective licenses.
+Choose the JAR whose target matches both the game and the loader. Install one bridge JAR and the three matching dependencies in `mods`, then restart Minecraft. Multiplayer requires compatible installations on both sides.
+
+| Build target | Loader baseline | Java | LittleTiles | CreativeCore tested | Numen tested |
+|---|---|---|---|---|---|
+| `forge-1.20.1` | Forge 47.4.10 | 17 | [1.6.0-pre161](https://modrinth.com/mod/littletiles/version/sBbUjEhq) | [2.12.30](https://modrinth.com/mod/creativecore/version/QH9hVcPi) | 0.1.8-beta |
+| `neoforge-1.21.1` | NeoForge 21.1.267 | 21 | 1.6.0-pre245 | 2.13.58 | 0.1.5 and 0.1.6-beta |
+
+Numen and its embedded numen_minecraft plugin must both be at least 0.1.5. Use the tested Numen build for each target when possible. The standalone camera needs the picture API introduced in 0.1.6. Obtain dependencies separately under their respective licenses. Keep each game's saves and workspaces separate.
 
 ## Photograph a placed building
 
@@ -95,7 +102,7 @@ Use the same companion, world and dimension throughout. With Numen ApiSearch, st
 |---|---|
 | A single function | ApiSearch `select:littletiles.design.curve` |
 | Examples by task | Skill `{"skill":"littletiles-building"}` for the [topic index](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) |
-| One topic directly | Skill `{"skill":"littletiles-building","file":"paths.md"}` for [native curves](src/main/resources/numen/skills/littletiles/littletiles-building/paths.md) |
+| One topic directly | Skill `{"skill":"littletiles-building","file":"paths.md"}` for [curve tools](src/main/resources/numen/skills/littletiles/littletiles-building/paths.md) |
 | A whole group | ApiSearch `select:littletiles.design` |
 | All group and function names | ApiSearch `select:littletiles` |
 
@@ -145,9 +152,9 @@ The bridge builds and runs without Blender or Python. To edit a model externally
 
 Use `stone#bc7545@8` for an opaque RGB tint sampled at grid 8. Curve tubes accept bezier(radius, four XYZ triples), bspline(radius, four or more XYZ triples) and sweep(radius, two or more XYZ triples). Use loft(y,rx,rz,...) with increasing heights, hyperboloid(waist,rim,height) or rings(count,r0,r1,y0,y1,tube). Arrays include radial(count,r,solid), path(count,XYZ triples...,solid), gradient(count,dx,dy,dz,s0,s1,solid), surface(count,r,solid) and scatter(count,seed,w,h,d,solid). Count is 1–128. The array input must be a distance solid.
 
-## Native curves, walls and hanging cables
+## Curves, walls and hanging cables
 
-The [three examples](examples/native-curves.lua) use `littletiles.design` to stage a single draft with four previews. These calls run the LittleTiles shape algorithms on a worker. They do not place blocks. Use `workspace.inspect(id)` to check the computed bounds, then review the images before a separate `workspace.commit` call.
+The [three examples](examples/native-curves.lua) use `littletiles.design` to stage a single draft with four previews. These calls sample geometry on a worker. They do not place blocks. Use `workspace.inspect(id)` to check the computed bounds, then review the images before a separate `workspace.commit` call.
 
 ```lua
 local d = littletiles.design
@@ -161,11 +168,13 @@ The first three integers specify a **world block anchor**. Points are a flat seq
 |---|---|
 | `curve(x,y,z,grid,material,points,interpolation,thickness)` | At least two points. Choose linear, cubic or hermite interpolation through microcell centers. |
 | `curve_wall(x,y,z,grid,material,points,axis,interpolation,thickness)` | Use x, y or z as the extrusion axis. Its smallest and largest offsets are inclusive. With y, the other coordinates trace the XZ path. Thickness expands the wall on all axes. |
-| `catenary(x,y,z,grid,material,points,drop,mode,thickness)` | Exactly two endpoints. Drop is 0–128 microcells below the lower endpoint. Modes between and beyond select the native solver behavior. |
+| `catenary(x,y,z,grid,material,points,drop,mode,thickness)` | Exactly two endpoints. Drop is 0–128 microcells below the lower endpoint. Modes between and beyond select whether the lowest point lies inside or outside the span. |
 
 Use distinct adjacent points in the drawing plane. Native output is stored as static microboxes. A failed native catenary solve can give a straight line. Vertical cables use a column covering both endpoints. These tools follow single-draft limits, so split oversized paths or reduce the grid. For curves defined by an equation or a radius, the existing formula functions remain available.
 
-Dedicated servers lack a client-only selection method. The wall adapter there samples the native curve in the drawing plane and extrudes it to the same bounds. Offline tests compare both paths against the original LittleTiles generator. The standalone test fixture supplies only the bootstrap logger and is excluded from the mod JAR.
+Forge 1.20.1 uses CreativeCore interpolation and an independent arc-length catenary solver. LittleTiles pre161 lacks the later native cable tool. Equal-height endpoints in `beyond` mode produce a straight segment. Inspect boundary microcells again when regenerating a design across versions. Forge camera lighting uses face shading and adjacent packed light for tiles.
+
+NeoForge 1.21.1 uses native LittleTiles shapes. Dedicated servers lack a client-only selection method. The wall adapter there samples the native curve in the drawing plane and extrudes it to the same bounds. Offline tests compare both paths against the original LittleTiles generator. The standalone test fixture supplies only the bootstrap logger and is excluded from the mod JAR.
 
 ## Native slopes and reusable designs
 
@@ -294,13 +303,16 @@ Preview and blueprint checksums are saved in previews.sha256. Opening an older d
 
 For a 128³ stress test, use a separate configuration with maxBlocks and maxBoxes at least 2097152, maxSamples at least 68719476736 for grid 32, maxPlanMiB 256 and enough heap for the memory guard. After a successful build use the generated test.args from its run directory with Java assertions and run bridge.WorkbenchTest or bridge.Showcase with the configuration path as the only argument. These tests do not place any blocks.
 
-Use PowerShell 7 and JDK 21 or later. The bytecode target is Java 21. Provide the three mod JARs, mapped Minecraft client, NeoForge client and universal JARs and matching runtime libraries in a flat dependency directory. The script extracts the embedded Numen Minecraft plugin.
+Use PowerShell 7 and the JDK for your target. [Multi-version development](versions/README.md) describes source sets, pinned dependencies and how to build both targets. Run from the project root.
 
 ```powershell
-./build.ps1 -DependencyDir ./libs
+./build.ps1 -Target list
+./build.ps1 -Target forge-1.20.1 -Instance $instance -Libraries $libraries -Profile $profile
+./build.ps1 -Target neoforge-1.21.1 -DependencyDir ./libs
+./build-all.ps1 -Config ./targets.local.json
 ```
 
-Alternatively set MINECRAFT_INSTANCE, MINECRAFT_LIBRARIES and MINECRAFT_PROFILE to the instance directory, Maven-layout library root and version JSON. The equivalent parameters are -Instance, -Libraries and -Profile. Run `./build.ps1` to compile, run tests and package. Add -Install to install into the specified instance. The installer backs up the previous bridge JAR and preserves existing configuration values.
+The default remains NeoForge 1.21.1. A single build accepts MINECRAFT_INSTANCE, MINECRAFT_LIBRARIES and MINECRAFT_PROFILE for a merged client profile. Forge requires the Maven-layout libraries with local runtime mappings. NeoForge also accepts a flat dependency directory. Each build compiles, runs tests and writes `build/numen-littletiles-<target>-<version>.jar`. Only the single-target command accepts `-Install`. It backs up the previous matching version and preserves configuration values.
 
 Offline tests cover Numen registration, skill delivery, geometry, grid conversion, configuration validation, project partitions, four-view image comparisons, blueprint round trips and digest checks. Verify permissions, materials, particles and world changes in a running game. Keep build output, third-party libraries, configuration and workspaces out of source releases.
 

@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文 · [MIT 许可证](LICENSE) · [第三方授权声明](THIRD_PARTY_NOTICES.md)
 
-NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
+支持 Forge 和 NeoForge。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
 
 本项目由社区独立开发，原创部分采用 [MIT 许可证](LICENSE)。你可以使用、修改和再分发桥接代码，复制全部或实质性部分时须保留版权及许可声明。游戏、依赖和外部素材仍适用各自的[第三方授权条款](THIRD_PARTY_NOTICES.md)。
 
@@ -10,7 +10,14 @@ NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑
 
 ## 兼容版本与安装
 
-目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5 及以上（内嵌的 numen_minecraft 同样要求 0.1.5 及以上）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
+按游戏版本和加载器选择同一行的依赖。将对应的桥接 JAR 和三个依赖放入 `mods`，完整重启游戏。每个实例只装一个桥接版本。多人环境的服务端和客户端都要安装兼容版本。
+
+| 构建目标 | 加载器基线 | Java | LittleTiles | 测试用 CreativeCore | 测试用 Numen |
+|---|---|---|---|---|---|
+| `forge-1.20.1` | Forge 47.4.10 | 17 | [1.6.0-pre161](https://modrinth.com/mod/littletiles/version/sBbUjEhq) | [2.12.30](https://modrinth.com/mod/creativecore/version/QH9hVcPi) | 0.1.8-beta |
+| `neoforge-1.21.1` | NeoForge 21.1.267 | 21 | 1.6.0-pre245 | 2.13.58 | 0.1.5、0.1.6-beta |
+
+Numen 和内嵌的 numen_minecraft 最低版本均为 0.1.5，建议使用表中已验证的组合。自由相机需要 0.1.6 起提供的图片接口。第三方依赖请按上游许可获取。不同游戏版本请分开存放存档和工作区。
 
 ## 拍摄已放置的建筑
 
@@ -95,7 +102,7 @@ print(p.sample("smooth_quartz#38af9f").details)
 |---|---|
 | 单个函数的参数 | ApiSearch `select:littletiles.design.curve` |
 | 按任务找示例 | Skill `{"skill":"littletiles-building"}` 查看[主题索引](src/main/resources/numen/skills/littletiles/littletiles-building/SKILL.md) |
-| 直接读一个主题 | Skill `{"skill":"littletiles-building","file":"paths.md"}` 查看[原生曲线](src/main/resources/numen/skills/littletiles/littletiles-building/paths.md) |
+| 直接读一个主题 | Skill `{"skill":"littletiles-building","file":"paths.md"}` 查看[曲线工具](src/main/resources/numen/skills/littletiles/littletiles-building/paths.md) |
 | 一整组函数签名 | ApiSearch `select:littletiles.design` |
 | 所有组名与函数名 | ApiSearch `select:littletiles` |
 
@@ -149,9 +156,9 @@ workspace.stage 超出单稿预算后自动按块处理，返回一个带 p- 的
 
 stone#bc7545@8 指不透明 RGB 染色，按精度 8 采样。bezier、bspline、sweep 首参均为管半径，后面依次给控制点 XYZ。loft 按升序的高度和两个半径放样，hyperboloid 指定腰半径、端半径和高度。radial、path、gradient、surface、scatter 分别生成径向阵列、折线路径阵列、渐变缩放、球面分布和固定种子散布，数量 1–128。最后一个参数使用距离实体。
 
-## 原生曲线、曲线墙与悬链线
+## 曲线、曲线墙与悬链线
 
-[三个 Lua 示例](examples/native-curves.lua) 均通过 `littletiles.design` 创建草稿。几何计算在后台调用 LittleTiles 原生工具，自动保存四视图。先用 `workspace.inspect(id)` 核对实际边界和预览，再单独提交。
+[三个 Lua 示例](examples/native-curves.lua) 均通过 `littletiles.design` 创建草稿。几何计算在后台运行，自动保存四视图。先用 `workspace.inspect(id)` 核对实际边界和预览，再单独提交。
 
 ```lua
 local d = littletiles.design
@@ -169,7 +176,9 @@ print(draft.id, draft.folder)
 
 相邻控制点在绘制平面上不能重合。生成结果按静态微方块保存。原生悬链线求解失败时可能回退为直线，垂直两端点会生成包含首尾的竖线。原生路径使用单稿限制，超限时分段或降低精度。原有贝塞尔、B 样条等数学公式仍可使用。
 
-独立服务端缺少客户端选区方法，兼容路径会先用原生曲线工具计算二维路径，再按同一选区范围挤出。离线测试已和原生曲线墙做逐微格对照。测试专用引导类只提供日志字段，不进入发布 JAR。
+Forge 1.20.1 使用 CreativeCore 插值。LittleTiles pre161 没有新版的原生悬链线工具，桥接层提供按弧长采样的求解器。等高端点使用 `beyond` 时生成直线。跨版本重新生成请复查边缘微格。Forge 相机按微方块面方向和邻格光照着色。
+
+NeoForge 1.21.1 使用 LittleTiles 原生工具。独立服务端缺少客户端选区方法，兼容路径会先用原生曲线工具计算二维路径，再按同一选区范围挤出。离线测试已和原生曲线墙做逐微格对照。测试专用引导类只提供日志字段，不进入发布 JAR。
 
 ## 原生斜面与组件库
 
@@ -290,11 +299,16 @@ single 会提前准备全部指令并统一授权，可能造成较长的游戏�
 
 128³ 压测可使用独立配置，maxBlocks 与 maxBoxes 至少 2097152，精度 32 时 maxSamples 至少 68719476736，maxPlanMiB 设为 256，另需足够的 JVM 堆。构建后使用运行目录的 test.args 启用 Java 断言运行 bridge.WorkbenchTest 或 bridge.Showcase，唯一参数为配置路径。两者都不会放置方块。
 
-需要 PowerShell 7 和 JDK 21 或更新版本。目标字节码为 Java 21。构建不下载游戏或第三方模组。可将上述模组、已映射的 Minecraft 客户端、NeoForge 客户端及 universal JAR 和对应运行依赖放在同一依赖目录。Numen 内嵌的 Minecraft 插件由脚本提取。
+使用 PowerShell 7 和对应版本的 JDK。请从仓库根目录执行。目录划分、构建依赖和双版本测试流程见[多版本开发指南](versions/README.md)。
 
 ```powershell
-./build.ps1 -DependencyDir ./libs
+./build.ps1 -Target list
+./build.ps1 -Target forge-1.20.1 -Instance $instance -Libraries $libraries -Profile $profile
+./build.ps1 -Target neoforge-1.21.1 -DependencyDir ./libs
+./build-all.ps1 -Config ./targets.local.json
 ```
+
+默认目标为 NeoForge 1.21.1，兼容原来的平铺依赖目录。Forge 需要 Maven 布局的游戏库、映射文件和合并后的客户端版本 JSON。每个目标单独编译测试，输出 `build/numen-littletiles-<目标>-<版本>.jar`。批量构建不会安装到游戏实例。
 
 也可以通过环境变量 MINECRAFT_INSTANCE、MINECRAFT_LIBRARIES、MINECRAFT_PROFILE 提供实例目录、Maven 布局的游戏依赖根目录和版本 JSON 文件，再运行 `./build.ps1`。对应参数为 -Instance、-Libraries、-Profile。加 -Install 将 JAR 复制到指定实例并在缺失时安装默认配置。升级时保留用户配置，旧版桥接 JAR 备份到构建输出目录。
 
