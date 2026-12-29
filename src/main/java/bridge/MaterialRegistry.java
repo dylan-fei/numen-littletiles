@@ -33,6 +33,8 @@ final class MaterialRegistry {
     }
     private static void tick(ServerTickEvent.Post event) {
         if(iterator==null)return;
+        var level=event.getServer().overworld();
+        var here=level.getSharedSpawnPos();
         long end=System.nanoTime()+750_000L;
         do {
             if(!iterator.hasNext()) {
@@ -46,8 +48,8 @@ final class MaterialRegistry {
                 var state=block.defaultBlockState();
                 if(state.isAir()||!LittleAction.isBlockValid(state)) continue;
                 String id=BuiltInRegistries.BLOCK.getKey(block).toString();
-                var sound=state.getSoundType();
-                int light=state.getLightEmission();
+                var sound=state.getSoundType(level,here,null);
+                int light=state.getLightEmission(level,here);
                 String tags=sound==SoundType.GLASS?"glass":sound==SoundType.WOOD?"wood":
                     sound==SoundType.METAL||sound==SoundType.COPPER?"metal":sound==SoundType.STONE?"stone":"";
                 if(light>0)tags+=" light";
