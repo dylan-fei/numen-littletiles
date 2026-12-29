@@ -301,18 +301,15 @@ Preview and blueprint checksums are saved in previews.sha256. Opening an older d
 
 ## Build and test
 
-For a 128³ stress test, use a separate configuration with maxBlocks and maxBoxes at least 2097152, maxSamples at least 68719476736 for grid 32, maxPlanMiB 256 and enough heap for the memory guard. After a successful build use the generated test.args from its run directory with Java assertions and run bridge.WorkbenchTest or bridge.Showcase with the configuration path as the only argument. These tests do not place any blocks.
+The Gradle Wrapper builds both JARs on Windows, Linux and macOS. Use JDK 21 to launch Gradle and install JDK 17 as a toolchain for Forge. Start in the repository root. The first build needs network access. ModDevGradle prepares Minecraft and the loaders. The build downloads the pinned releases of Numen, LittleTiles and CreativeCore and checks their SHA-256 digests. No local game instance, PowerShell or system Gradle installation is required.
 
-Use PowerShell 7 and the JDK for your target. [Multi-version development](versions/README.md) describes source sets, pinned dependencies and how to build both targets. Run from the project root.
+| Target | Windows (Command Prompt or PowerShell) | Linux / macOS |
+|---|---|---|
+| Forge 1.20.1 | `.\gradlew.bat :forge-1.20.1:build` | `./gradlew :forge-1.20.1:build` |
+| NeoForge 1.21.1 | `.\gradlew.bat :neoforge-1.21.1:build` | `./gradlew :neoforge-1.21.1:build` |
+| Both | `.\gradlew.bat build` | `./gradlew build` |
 
-```powershell
-./build.ps1 -Target list
-./build.ps1 -Target forge-1.20.1 -Instance $instance -Libraries $libraries -Profile $profile
-./build.ps1 -Target neoforge-1.21.1 -DependencyDir ./libs
-./build-all.ps1 -Config ./targets.local.json
-```
-
-The default remains NeoForge 1.21.1. A single build accepts MINECRAFT_INSTANCE, MINECRAFT_LIBRARIES and MINECRAFT_PROFILE for a merged client profile. Forge requires the Maven-layout libraries with local runtime mappings. NeoForge also accepts a flat dependency directory. Each build compiles, runs tests and writes `build/numen-littletiles-<target>-<version>.jar`. Only the single-target command accepts `-Install`. It backs up the previous matching version and preserves configuration values.
+Use the verified JARs in `build/libs/`. The Forge artifact uses SRG runtime names. Each build runs the assertion suite, checks the loader descriptor, Java version, Lua and Skill resources and rejects bundled dependencies. Builds leave game installations untouched. See [development and stress tests](versions/README.md) and the [six-job CI matrix](.github/workflows/build.yml).
 
 Offline tests cover Numen registration, skill delivery, geometry, grid conversion, configuration validation, project partitions, four-view image comparisons, blueprint round trips and digest checks. Verify permissions, materials, particles and world changes in a running game. Keep build output, third-party libraries, configuration and workspaces out of source releases.
 

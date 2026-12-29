@@ -9,63 +9,64 @@ Both targets live on the same branch. Change shared behavior once, then run the 
 | `src/main/java/bridge` | Shared Lua API, workspaces, geometry, scheduler, permissions, packet contents and camera pipeline · 公共接口、工作区、几何、调度、权限、消息内容和相机流程 |
 | `src/main/resources/numen` | Shared Lua modules and skill pages · 共用 Lua 模块与按需帮助 |
 | `src/test` | Shared regression suite and offline fixtures · 公共回归测试与离线夹具 |
-| `versions/<target>/target.psd1` | Minecraft, loader, Java, mapping namespace, LittleTiles and descriptor · 构建依赖及映射参数 |
+| `settings.gradle` and `build.gradle` | Project list, plugin pins and release version · 子项目、插件版本和统一版本号 |
+| `gradle/bridge.gradle` and `gradle/mods.gradle` | Shared sources, verified downloads, tests and packaging · 公共源码、依赖校验、测试及打包 |
+| `versions/<target>/build.gradle` | Loader, Java toolchain and runtime mapping · 加载器、JDK 工具链与映射 |
+| `versions/<target>/mods.lock.json` | Upstream URLs, SHA-256 and embedded Numen plugin · 上游地址、摘要和内嵌插件路径 |
 | `versions/<target>/java/bridge` | Loader lifecycle, networking, native placement, curve sampling, graphics buffers and lighting · 生命周期、网络、放置、曲线采样、渲染缓冲及光照 |
 | `versions/<target>/{resources,test}` | Loader metadata, native comparisons and texture test adapters · 平台元数据、原生对照测试和材质测试适配 |
 | `version.txt` | One release version for all targets · 各目标统一发行版本 |
 
-## Local setup · 本地环境
+## Build from a checkout · 从干净检出构建
 
-Use PowerShell 7. Install a matching Minecraft client and the dependencies from the [version table](../README.md#install). Supply a merged profile JSON containing the client and loader libraries, a Maven-layout library root, and an instance with the three mod JARs under `mods`. The scripts operate offline. Keep local paths in the ignored `targets.local.json`. The following paths are placeholders relative to the repository root.
+Install JDK 21, select it in `JAVA_HOME` and add JDK 17 for Forge. Run the Wrapper from the root. On Windows replace `./gradlew` with `.\gradlew.bat`. The Wrapper verifies the Gradle distribution against the SHA-256 in `gradle/wrapper/gradle-wrapper.properties`.
 
-使用 PowerShell 7，先按[版本表](../README.zh-CN.md#兼容版本与安装)准备客户端及模组。版本 JSON 应包含合并后的游戏及加载器库，依赖根目录采用 Maven 布局，实例的 `mods` 内应包含三个依赖。构建脚本离线运行。将本地路径写入已忽略的 `targets.local.json`，下例路径均为相对仓库根目录的占位示例。
+安装 JDK 21 并用 `JAVA_HOME` 选中它，构建 Forge 时同时安装 JDK 17。以下命令从仓库根目录执行，Windows 将 `./gradlew` 换为 `.\gradlew.bat`。Wrapper 按仓库记录的 SHA-256 校验 Gradle 发行包。
 
-```json
-{
-  "forge-1.20.1": {
-    "Instance": "run/forge",
-    "Profile": "run/forge/profile.json",
-    "Libraries": "libs",
-    "JavaHome": "run/jdk17"
-  },
-  "neoforge-1.21.1": {
-    "Instance": "run/neoforge",
-    "Profile": "run/neoforge/profile.json",
-    "Libraries": "libs",
-    "JavaHome": "run/jdk21"
-  }
-}
+```sh
+./gradlew -q javaToolchains
+./gradlew :forge-1.20.1:build
+./gradlew :neoforge-1.21.1:build
+./gradlew clean build
 ```
 
-```powershell
-./build.ps1 -Target list
-./build-all.ps1
+If discovery misses a JDK, set `org.gradle.java.installations.paths` in your user Gradle properties. The first build requires network access. Run `./gradlew --offline build` after all inputs are cached. Each target verifies its upstream JARs under its own `.gradle/bridge-upstream/` before reuse. When updating a dependency, verify the upstream release and digest, the Numen Jar-in-Jar entry, loader constraints and compatibility table together. Keep any machine-specific paths outside version control.
+
+若 Gradle 没发现 JDK，在用户级 Gradle 配置中设置 `org.gradle.java.installations.paths`。首次构建需要联网。依赖齐全后可以运行 `./gradlew --offline build`。每个目标会在复用前核对自己 `.gradle/bridge-upstream/` 下的上游包。升级时请同时核对官方发布、摘要、Numen 内嵌插件、加载器依赖声明以及兼容表。机器路径保留在本地。
+
+## Mapping and distribution · 映射与分发
+
+[ModDevGradle](https://github.com/neoforged/ModDevGradle) prepares the official development classes. The [Legacy Forge plugin](https://github.com/neoforged/ModDevGradle/blob/main/LEGACY.md) converts the four verified Forge inputs from SRG to official names for compilation. Its `reobfJar` converts the finished mod back to SRG. The standalone Forge test JVM uses a classes-only fixture built from the generated development output because remapping changes the original class bytes. NeoForge uses official names throughout.
+
+ModDevGradle 准备官方命名的开发类。Legacy Forge 插件将四个已校验的 Forge 输入包从 SRG 转为官方命名，最终通过 `reobfJar` 将桥接成品映射回 SRG。映射会改变原始字节码，Forge 的独立 JVM 测试仅使用开发输出中的类文件。NeoForge 始终使用官方命名。
+
+Only distribute `build/libs/numen-littletiles-<target>-<version>.jar` after the build succeeds. Intermediate files under `versions/*/build/` may contain mapped game binaries, development JARs or fixtures. Never publish these directories or Gradle caches. The [CI workflow](../.github/workflows/build.yml) runs both targets on Windows, Ubuntu and macOS. Each job collects one verified JAR. It does not publish a release.
+
+只分发构建成功后生成的 `build/libs/numen-littletiles-<目标>-<版本>.jar`。各版本 `build/` 子目录内可能包含映射后的游戏文件、开发包或测试夹具。请勿发布这些目录或 Gradle 缓存。CI 在 Windows、Ubuntu 和 macOS 分别构建两个目标，每个任务仅收集一个成品，不会自动发布版本。
+
+## Tests · 验证
+
+`build` runs `bridgeTest` and `verifyModJar`. The suite uses private working directories under `versions/<target>/build/regression/`. Optional probes run separately and never write to a game world.
+
+`build` 会运行 `bridgeTest` 和 `verifyModJar`。测试目录按版本隔离在 `versions/<目标>/build/regression/`。以下额外测试均不写入世界。
+
+```sh
+./gradlew :forge-1.20.1:bridgeTest
+./gradlew :neoforge-1.21.1:packReloadTest
+./gradlew :forge-1.20.1:workbenchTest "-Plimits=stress.local.properties"
+./gradlew :neoforge-1.21.1:showcase "-Plimits=stress.local.properties"
 ```
 
-`JavaHome` is optional if a suitable JDK is already on PATH. Run the scripts from the repository root. A single-target build uses the active JDK. For NeoForge, `DependencyDir` can replace the three profile options if it contains the mod dependencies, official-name game and loader JARs and all runtime libraries. The matrix never installs artifacts. It stops on a missing target or failed test.
+The resource pack probe needs client native libraries. For the 128³ probes copy `numen-littletiles.properties` to `stress.local.properties`. Set maxBlocks and maxBoxes to at least 2097152, maxSamples to at least 68719476736 for grid 32 and maxPlanMiB to 256. Allow enough memory for the test JVM and the configured reservation.
 
-若 PATH 已提供所需 JDK，可省略 `JavaHome`。从仓库根目录运行脚本。单目标构建使用当前 JDK。NeoForge 也可用 `DependencyDir` 代替三个实例参数，目录内需有模组、使用官方命名的游戏和加载器 JAR 及所有运行依赖。批量构建不会安装，缺失目标或测试失败即停止。
-
-### Forge mapping · Forge 映射
-
-Run the Forge 47.4.10 installer first. Keep the generated client SRG JAR, patched Forge client, universal JAR, FML modules, MCP merged mappings and Mojang client mappings for `1.20.1-20230612.114412`. The following development tools must also be present in the same Maven-layout library root. A launcher may use other versions, so check the coordinates.
-
-先安装 Forge 47.4.10，保留安装器产生的客户端 SRG、Forge 补丁客户端、universal、FML 模块、MCP 合并映射和对应的 Mojang 客户端映射。以下开发工具也需按 Maven 布局放入同一依赖根目录。启动器自带的版本可能不同。
-
-- [ForgeAutoRenamingTool 1.0.6](https://maven.minecraftforge.net/net/minecraftforge/ForgeAutoRenamingTool/1.0.6/) · `net.minecraftforge:ForgeAutoRenamingTool:1.0.6`
-- [srgutils 0.5.10](https://maven.minecraftforge.net/net/minecraftforge/srgutils/0.5.10/) · `net.minecraftforge:srgutils:0.5.10`
-- [ASM 9.7.1](https://repo.maven.apache.org/maven2/org/ow2/asm/) · `org.ow2.asm` modules `asm`, `asm-tree`, `asm-commons`, `asm-analysis`, `asm-util`
-
-The adapter compiles and tests against temporary official-name classes and maps only the bridge back to SRG. The build checks the final namespace, loader descriptor, skill pages and absence of dependency classes. Distribute only the versioned JAR directly under `build/`. Run directories contain private development inputs and intermediate artifacts.
-
-Forge 构建先临时转换为官方命名，编译测试完成后仅将桥接模组映射回 SRG。脚本检查成品命名、加载器描述、Skill 页面及依赖隔离。只分发 `build/` 顶层的目标 JAR。运行子目录内包含开发依赖和中间文件。
+资源包测试需要客户端原生库。128³ 压测前复制 `numen-littletiles.properties` 为 `stress.local.properties`。maxBlocks 和 maxBoxes 至少 2097152，精度 32 时 maxSamples 至少 68719476736，maxPlanMiB 设为 256。请为测试 JVM 及任务预算预留足够内存。
 
 ## Adding a target · 新增目标
 
-1. Create a directory named `<loader>-<minecraft>` and a corresponding target definition. Keep loader-specific imports under that directory. Add a build adapter when the mapping format or dependency layout changes.
-2. Implement the platform, client, network, sampling and lighting entry points. Keep the common Lua names and authorization rules intact. Test against the actual upstream binaries.
-3. Add the new local matrix entry. Run all targets and the optional `bridge.PackReloadTest` with client native libraries. Verify dedicated startup, integrated client placement and undo, texture sampling and camera images before documenting the tested combination.
+Register the directory in `settings.gradle`. Add its build script, lock file, platform adapters, metadata and test sources. Extend the CI matrix and bilingual tables. Keep shared APIs, authorization and the Skill in common sources. Verify the packaged JAR in a dedicated server and an integrated client before describing a combination as tested.
 
-1. 新建 `<加载器>-<游戏版本>` 目录及目标定义。加载器专有导入留在版本目录，映射或依赖布局变化时补构建适配。
-2. 实现对应平台的注册、客户端、网络、几何采样和光照入口，保持 Lua 名称和权限规则一致，使用真实依赖验证。
-3. 补充本地构建矩阵，运行所有目标。有客户端原生库时，使用构建目录生成的 `test.args` 额外运行 `bridge.PackReloadTest`。验证独立服启动、单人放置与撤销、材质采样及相机回图，再更新版本表。
+在 `settings.gradle` 注册版本目录，补充目标构建脚本、依赖锁、平台适配层、模组描述及测试，再扩展 CI 矩阵和中英文兼容表。公共接口、权限策略和 Skill 留在共享源码中。标记某组合已实测前，请在独立服和单人客户端验证成品。
+
+The older PowerShell scripts and `target.psd1` remain available for existing local installation workflows. Gradle and CI do not invoke them.
+
+旧版 PowerShell 脚本及 `target.psd1` 仅保留给已有的本地安装流程。Gradle 和 CI 均不调用它们。

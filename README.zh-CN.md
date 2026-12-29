@@ -297,20 +297,15 @@ single 会提前准备全部指令并统一授权，可能造成较长的游戏�
 
 ## 从源码构建
 
-128³ 压测可使用独立配置，maxBlocks 与 maxBoxes 至少 2097152，精度 32 时 maxSamples 至少 68719476736，maxPlanMiB 设为 256，另需足够的 JVM 堆。构建后使用运行目录的 test.args 启用 Java 断言运行 bridge.WorkbenchTest 或 bridge.Showcase，唯一参数为配置路径。两者都不会放置方块。
+默认使用 Gradle Wrapper，支持 Windows、Linux 和 macOS。用 JDK 21 启动 Gradle，构建 Forge 时还需安装 JDK 17 作为工具链。请在仓库根目录运行。第一次构建需要联网，ModDevGradle 会准备游戏与加载器，脚本会下载锁定版本的 Numen、LittleTiles 和 CreativeCore 并校验 SHA-256。无需本地游戏实例、PowerShell 或单独安装 Gradle。
 
-使用 PowerShell 7 和对应版本的 JDK。请从仓库根目录执行。目录划分、构建依赖和双版本测试流程见[多版本开发指南](versions/README.md)。
+| 构建目标 | Windows 命令提示符或 PowerShell | Linux / macOS |
+|---|---|---|
+| Forge 1.20.1 | `.\gradlew.bat :forge-1.20.1:build` | `./gradlew :forge-1.20.1:build` |
+| NeoForge 1.21.1 | `.\gradlew.bat :neoforge-1.21.1:build` | `./gradlew :neoforge-1.21.1:build` |
+| 两个版本 | `.\gradlew.bat build` | `./gradlew build` |
 
-```powershell
-./build.ps1 -Target list
-./build.ps1 -Target forge-1.20.1 -Instance $instance -Libraries $libraries -Profile $profile
-./build.ps1 -Target neoforge-1.21.1 -DependencyDir ./libs
-./build-all.ps1 -Config ./targets.local.json
-```
-
-默认目标为 NeoForge 1.21.1，兼容原来的平铺依赖目录。Forge 需要 Maven 布局的游戏库、映射文件和合并后的客户端版本 JSON。每个目标单独编译测试，输出 `build/numen-littletiles-<目标>-<版本>.jar`。批量构建不会安装到游戏实例。
-
-也可以通过环境变量 MINECRAFT_INSTANCE、MINECRAFT_LIBRARIES、MINECRAFT_PROFILE 提供实例目录、Maven 布局的游戏依赖根目录和版本 JSON 文件，再运行 `./build.ps1`。对应参数为 -Instance、-Libraries、-Profile。加 -Install 将 JAR 复制到指定实例并在缺失时安装默认配置。升级时保留用户配置，旧版桥接 JAR 备份到构建输出目录。
+从 `build/libs/` 取用成品，Forge 已完成 SRG 运行时映射。每次构建都会执行断言测试，检查加载器描述、字节码版本、Lua 和 Skill 资源，拒绝混入依赖文件。构建不会写入游戏实例。详见[多版本开发与压测](versions/README.md)和[六任务 CI 矩阵](.github/workflows/build.yml)。
 
 测试覆盖 Numen API 注册与技能、串并行结果一致性、几何合并、精度转换、提交预算、蓝图往返、预览图及篡改拒绝。完整游戏的指令权限、材料消耗、粒子、撤销和世界写入需要集成测试。公开发布时只打包源码或生成的桥接 JAR。不要上传整个运行目录或 build 目录。
 
