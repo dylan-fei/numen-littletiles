@@ -11,7 +11,7 @@ import static bridge.ModelSource.require;
 /** Ordered parts use one local coordinate frame from preview through conversion. */
 record ModelGeometry(RawMesh mesh,List<Part> parts) {
     interface Field { double distance(V p); }
-    record Part(String path,String material,Bounds bounds,Field field,int start,int end) {}
+    record Part(String path,String material,Bounds bounds,Field field,boolean axisBox,int start,int end) {}
     private static final V ONE=new V(1,1,1);
     private static final V X=new V(1,0,0),Y=new V(0,1,0),Z=new V(0,0,1);
     private static final Frame IDENTITY=new Frame(V.ZERO,X,Y,Z);
@@ -19,6 +19,11 @@ record ModelGeometry(RawMesh mesh,List<Part> parts) {
     private record Frame(V pos,V a,V b,V c) {
         V vector(V p) {return a.mul(p.x()).add(b.mul(p.y())).add(c.mul(p.z()));}
         V point(V p) {return pos.add(vector(p));}
+        boolean aligned() {return axial(a)&&axial(b)&&axial(c);}
+        private static boolean axial(V v) {
+            double t=v.maxAbs()*1e-12;
+            return (abs(v.x())>t?1:0)+(abs(v.y())>t?1:0)+(abs(v.z())>t?1:0)==1;
+        }
         double det(){return a.dot(b.cross(c));}
         Frame child(V move,V angles,V scale) {
             V r=angles.mul(PI/180);
@@ -215,7 +220,7 @@ record ModelGeometry(RawMesh mesh,List<Part> parts) {
                 }
                 bounds=new Bounds(lo,hi);
             }
-            parts.add(new Part(path,material,bounds,field==null?null:frame.world(field),start,faces.size()));
+            parts.add(new Part(path,material,bounds,field==null?null:frame.world(field),type.equals("box")&&frame.aligned(),start,faces.size()));
         }
     }
 }

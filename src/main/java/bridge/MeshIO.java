@@ -293,7 +293,7 @@ final class MeshIO {
         }
     }
     private Plan.Spec spec;
-    private final TreeMap<Integer,BitSet> filled=new TreeMap<>();
+    private TreeMap<Integer,BitSet> filled=new TreeMap<>();
     private long used;
     private void visit(Plane[] planes,int x,int y,int z,int u,int v,int w) {
         if((++tests&1023)==0) check();
@@ -333,6 +333,45 @@ final class MeshIO {
     private static int blocks(double pixels,int grid,int span) {
         return Math.min(span,Math.max(1,(int)Math.ceil(pixels/grid)));
     }
+    private void raster(V a,V b,V c) {
+        int grid=spec.grid();
+        V normal=b.sub(a).cross(c.sub(a));
+        if(normal.x==0&&normal.y==0&&normal.z==0) return;
+        V min=a.min(b).min(c),max=a.max(b).max(c);
+        Plane[] planes=new Plane[10];
+        planes[0]=Plane.of(normal,a,b,c);
+        int next=1;
+        for(V e:List.of(b.sub(a),c.sub(b),a.sub(c))) {
+            planes[next++]=Plane.of(new V(0,e.z,-e.y),a,b,c);
+            planes[next++]=Plane.of(new V(-e.z,0,e.x),a,b,c);
+            planes[next++]=Plane.of(new V(e.y,-e.x,0),a,b,c);
+        }
+        visit(planes,lower(min.x),lower(min.y),lower(min.z),
+            upper(max.x,spec.sx()*grid),upper(max.y,spec.sy()*grid),upper(max.z,spec.sz()*grid));
+    }
+
+    /** Reuse SAT with the caller's shared frame. No independent per-part scaling. */
+    static final class SurfaceBatch {
+        private final MeshIO mesh;
+        SurfaceBatch(Plan.Spec spec,Limits limits,BooleanSupplier stop) {
+            mesh=new MeshIO(limits,stop);
+            mesh.spec=spec;
+        }
+        Map<Integer,BitSet> add(List<RawMesh.Tri> faces,RawMesh.V origin) {
+            for(var t:faces) {
+                mesh.check();
+                mesh.raster(local(t.a(),origin),local(t.b(),origin),local(t.c(),origin));
+            }
+            var result=mesh.filled;
+            mesh.filled=new TreeMap<>();
+            return result;
+        }
+        private V local(RawMesh.V p,RawMesh.V origin) {
+            var q=p.sub(origin).mul(mesh.spec.grid());
+            return new V(q.x(),q.y(),q.z());
+        }
+    }
+
     private Models.Design sample(int x,int y,int z,int span,int grid,String material) {
         V size=hi.sub(lo);
         double extent=(double)span*grid;
@@ -345,19 +384,7 @@ final class MeshIO {
             check();
             V a=snapped(face.a.sub(lo).mul(scale),extent),b=snapped(face.b.sub(lo).mul(scale),extent),
                 c=snapped(face.c.sub(lo).mul(scale),extent);
-            V normal=b.sub(a).cross(c.sub(a));
-            if(normal.x==0&&normal.y==0&&normal.z==0) continue;
-            V min=a.min(b).min(c),max=a.max(b).max(c);
-            Plane[] planes=new Plane[10];
-            planes[0]=Plane.of(normal,a,b,c);
-            int next=1;
-            for(V e:List.of(b.sub(a),c.sub(b),a.sub(c))) {
-                planes[next++]=Plane.of(new V(0,e.z,-e.y),a,b,c);
-                planes[next++]=Plane.of(new V(-e.z,0,e.x),a,b,c);
-                planes[next++]=Plane.of(new V(e.y,-e.x,0),a,b,c);
-            }
-            visit(planes,lower(min.x),lower(min.y),lower(min.z),
-                upper(max.x,spec.sx()*grid),upper(max.y,spec.sy()*grid),upper(max.z,spec.sz()*grid));
+            raster(a,b,c);
         }
         var cells=new ArrayList<Plan.Cell>();
         long voxels=0,cost=0;
