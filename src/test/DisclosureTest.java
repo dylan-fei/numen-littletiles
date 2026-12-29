@@ -25,7 +25,7 @@ final class DisclosureTest {
         var id=new EntryId("littletiles",BuildingSkill.NAME);
         var skills=SkillRegistry.of(hub.library(SkillRegistry.KIND),()->List.of(id));
         var index=skills.get(BuildingSkill.NAME).orElseThrow().content().strip();
-        assert index.startsWith(intro) && index.length()<925 && !index.contains("```"):index;
+        assert index.startsWith(intro) && index.length()<1000 && !index.contains("```"):index;
         var pages=new HashMap<String,String>();
         var links=Pattern.compile("(?m)^- `([a-z]+\\.md)`").matcher(index);
         while(links.find()) {
@@ -35,7 +35,8 @@ final class DisclosureTest {
             assert !pages.containsKey(path);
             pages.put(path,page);
         }
-        assert pages.size()==9:pages.keySet();
+        assert pages.size()==11:pages.keySet();
+        assert pages.get("model.md").contains("convert(") && pages.get("material.md").contains("match(");
         assert pages.get("paths.md").contains("design.catenary") && !pages.get("paths.md").contains("import_mesh");
         assert pages.get("build.md").contains("获准") && pages.get("build.md").contains("scene.update");
 
