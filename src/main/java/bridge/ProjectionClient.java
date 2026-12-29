@@ -76,7 +76,7 @@ final class ProjectionClient {
                 for(int i=0;i<faces.length;i++) {
                     random.setSeed(0L);
                     var quads=model.getQuads(state,DIRECTIONS[i],random,ModelData.EMPTY,null);
-                    faces[i]=quads.isEmpty()?model.getParticleIcon(ModelData.EMPTY):quads.getFirst().getSprite();
+                    faces[i]=quads.isEmpty()?model.getParticleIcon(ModelData.EMPTY):quads.get(0).getSprite();
                 }
                 return faces;
             });

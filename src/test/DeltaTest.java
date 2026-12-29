@@ -9,7 +9,7 @@ final class DeltaTest {
         var d=Plan.solid(0,1,9,16,"minecraft:gold_block");
         var x=Delta.between(List.of(a,b),List.of(c,d));
         assert Delta.summary(x).equals("changed=3 added=1 removed=1 modified=1");
-        assert x.getFirst().command().endsWith("minecraft:air") && x.getLast().command().endsWith("keep");
+        assert x.get(0).command().endsWith("minecraft:air") && x.get(x.size()-1).command().endsWith("keep");
         var cmd=x.get(1).command();
         assert cmd.startsWith("data modify block -1 1 9 content.tiles set value ");
         assert TagParser.parseTag(cmd.substring(cmd.indexOf('{'))).getList("minecraft:stone",11).getIntArray(0)[0]==0xff00ff00;

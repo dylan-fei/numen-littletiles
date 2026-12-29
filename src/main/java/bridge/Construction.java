@@ -184,13 +184,13 @@ final class Construction implements Task {
         }
         if(order.edit!=null) {
             phase="editing";
-            ready=Workers.async(()->Studio.io(()->switch(order.edit) {
-                case NativePaths.Input path -> NativePaths.generate(path,limits,()->cancelled);
-                case Workspace.Edit e -> Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled,limits);
-                case Workspace.Transform t -> Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled,limits);
-                case Scene.Mesh m -> MeshIO.read(studio,m.file(),m.x(),m.y(),m.z(),m.span(),m.grid(),m.material(),()->cancelled);
-                case Workspace.Import b -> Blueprint.read(studio.root.resolve("imports"),b.file(),b.x(),b.y(),b.z(),()->cancelled,limits);
-                default -> Design.edit(studio,order.edit,()->cancelled);
+            ready=Workers.async(()->Studio.io(()->{
+                if(order.edit instanceof NativePaths.Input path) return NativePaths.generate(path,limits,()->cancelled);
+                if(order.edit instanceof Workspace.Edit e) return Models.combine(studio.load(e.first()),studio.load(e.second()),e.operation(),()->cancelled,limits);
+                if(order.edit instanceof Workspace.Transform t) return Models.move(studio.load(t.id()),t.x(),t.y(),t.z(),t.operation(),()->cancelled,limits);
+                if(order.edit instanceof Scene.Mesh m) return MeshIO.read(studio,m.file(),m.x(),m.y(),m.z(),m.span(),m.grid(),m.material(),()->cancelled);
+                if(order.edit instanceof Workspace.Import b) return Blueprint.read(studio.root.resolve("imports"),b.file(),b.x(),b.y(),b.z(),()->cancelled,limits);
+                return Design.edit(studio,order.edit,()->cancelled);
             })).thenCompose(design->studio.save(design.spec(),design.plan()));
         } else if(preview||order.mode.equals("stage")) {
             phase="sampling";

@@ -12,9 +12,14 @@ final class Workers {
     private static final int CPUS=VM.availableProcessors();
     private static final int MAX=Math.max(1,Math.min(64,CPUS-2));
     private static volatile int ceiling=Math.min(12,MAX);
+    private static final AtomicInteger THREAD_ID=new AtomicInteger();
     private static final ThreadPoolExecutor POOL=new ThreadPoolExecutor(1,ceiling,15,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(256),Thread.ofPlatform().daemon().priority(Thread.NORM_PRIORITY-1)
-        .name("LT-geometry-",1).factory(),new ThreadPoolExecutor.AbortPolicy());
+        new ArrayBlockingQueue<>(256),task->{
+            var thread=new Thread(task,"LT-geometry-"+THREAD_ID.incrementAndGet());
+            thread.setDaemon(true);
+            thread.setPriority(Thread.NORM_PRIORITY-1);
+            return thread;
+        },new ThreadPoolExecutor.AbortPolicy());
     static { POOL.allowCoreThreadTimeOut(true); }
     private static long nextPoll;
     private static volatile double mspt;
@@ -33,7 +38,7 @@ final class Workers {
     static int limit(int cpus,double cpu,double freeMiB,double tickMs) {
         int reserved=cpus>=6?2:1;
         int capacity=Math.min(64,Math.max(1,cpus-reserved));
-        int available=(int)Math.floor(cpus*(1-Math.clamp(cpu,0,1)));
+        int available=(int)Math.floor(cpus*(1-Numbers.clamp(cpu,0,1)));
         int memory=(int)(freeMiB/32);
         int tick=tickMs>=48?1:tickMs>=40?Math.max(1,capacity/2):capacity;
         return Math.max(1,Math.min(Math.min(capacity,tick),Math.min(memory,available)));
@@ -91,7 +96,7 @@ final class Workers {
                 rules=compiled==null?Plan.compile(spec,limits):compiled;
                 results=new Plan.Cell[spec.volume()];
                 int g=spec.grid();
-                stride=Math.clamp(32768/(g*g*g),spec.volume()>8192?128:1,256);
+                stride=Numbers.clamp(32768/(g*g*g),spec.volume()>8192?128:1,256);
                 return true;
             }).thenComposeAsync(ok->{
                 int lanes=Math.min(ceiling,(spec.volume()+stride-1)/stride);

@@ -186,7 +186,7 @@ final class ProjectFiles {
                 occupied++;
             }
             for(int i=staged.size()-1;i>0;i--) pending.push(staged.get(i));
-            return staged.isEmpty()?null:staged.getFirst();
+            return staged.isEmpty()?null:staged.get(0);
         }
 
         private void next() {

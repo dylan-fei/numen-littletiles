@@ -23,17 +23,17 @@ final class MeshMaterialsTest {
         for(var model:List.of(obj,glb)) {
             assert model.faces().size()==2 && model.colors().size()==2;
             assert new HashSet<>(model.colors().values()).equals(Set.of(0xff8000,0x336699)):model.colors();
-            assert model.faces().getFirst().a().equals(a) && model.faces().getFirst().b().equals(b) &&
-                model.faces().getFirst().c().equals(c);
-            assert model.faces().getLast().a().equals(a) && model.faces().getLast().c().equals(d);
-            assert !model.faces().getFirst().material().equals(model.faces().getLast().material());
+            assert model.faces().get(0).a().equals(a) && model.faces().get(0).b().equals(b) &&
+                model.faces().get(0).c().equals(c);
+            assert model.faces().get(model.faces().size()-1).a().equals(a) && model.faces().get(model.faces().size()-1).c().equals(d);
+            assert !model.faces().get(0).material().equals(model.faces().get(model.faces().size()-1).material());
             assert model.warnings().stream().anyMatch(s->s.startsWith("m0: "));
             assert model.warnings().stream().anyMatch(s->s.startsWith("m1: "));
         }
-        assert glb.faces().getFirst().node().contains(".");
+        assert glb.faces().get(0).node().contains(".");
         assert obj.warnings().stream().anyMatch(s->s.contains("material_0"));
         assert glb.warnings().stream().anyMatch(s->s.contains("minecraft:stone#ff8000"));
-        assert !obj.faces().getFirst().node().equals(obj.faces().getLast().node());
+        assert !obj.faces().get(0).node().equals(obj.faces().get(obj.faces().size()-1).node());
 
         var positions=ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN);
         for(float v:new float[]{0,0,0,1,0,0,0,1,0}) positions.putFloat(v);
@@ -52,10 +52,10 @@ final class MeshMaterialsTest {
         Files.writeString(imports.resolve("embedded.gltf"),embedded);
         var inline=MeshMaterials.read(studio,"embedded.gltf",()->false);
         assert inline.colors().get("m0")==0x7caacb:inline.colors();
-        assert inline.faces().getFirst().a().equals(new RawMesh.V(1,2,3));
-        assert inline.faces().getFirst().b().equals(new RawMesh.V(3,2,3));
-        assert inline.faces().getFirst().c().equals(new RawMesh.V(1,3,3));
-        assert inline.faces().getFirst().node().equals("node0.node1");
+        assert inline.faces().get(0).a().equals(new RawMesh.V(1,2,3));
+        assert inline.faces().get(0).b().equals(new RawMesh.V(3,2,3));
+        assert inline.faces().get(0).c().equals(new RawMesh.V(1,3,3));
+        assert inline.faces().get(0).node().equals("node0.node1");
         assert inline.warnings().stream().anyMatch(s->s.contains("textures ignored"));
         assert inline.warnings().stream().anyMatch(s->s.contains("transparency ignored"));
         Files.writeString(imports.resolve("external-buffer.gltf"),

@@ -15,7 +15,7 @@ final class Blueprint {
     static void write(Path file, Plan.Spec spec, Plan model) throws IOException {
         int g=spec.grid(),minX=Integer.MAX_VALUE,minY=minX,minZ=minX,maxX=0,maxY=0,maxZ=0;
         if(model.cells().size()>=8192 && model.uniform(spec)) {
-            String id=model.cells().getFirst().parts().keySet().iterator().next();
+            String id=model.cells().get(0).parts().keySet().iterator().next();
             String size=spec.sx()*g+","+spec.sy()*g+","+spec.sz()*g;
             Files.writeString(file,"{boxes:1,grid:"+g+",min:[I;0,0,0],size:[I;"+size+"],t:{\""+Tint.base(id)+"\":[[I;"+Tint.color(id)+"],[I;0,0,0,"+size+"]]},tiles:1}");
             return;

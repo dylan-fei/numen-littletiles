@@ -35,7 +35,7 @@ final class NativeExamplesTest {
             var result=sandbox.start("native",example.replace("local kind = 'curve'","local kind = '"+name+"'"),
                 List.of(),outcome->{}).await();
             assert result.finished() && captured.size()==1:result;
-            var request=captured.getFirst();
+            var request=captured.get(0);
             var d=Workers.async(()->NativePaths.generate(request,studio.limits,()->false)).get(15,TimeUnit.SECONDS);
             var draft=studio.save(d.spec(),d.plan()).get(30,TimeUnit.SECONDS);
             var spec=d.spec();

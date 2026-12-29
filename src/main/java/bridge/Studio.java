@@ -482,7 +482,7 @@ final class Studio {
         for(char[] row:rows) Arrays.fill(row,'.');
         if(model.uniform(s)) {
             for(char[] row:rows) Arrays.fill(row,'#');
-            palette.put(model.cells().getFirst().parts().keySet().iterator().next(),model.voxels());
+            palette.put(model.cells().get(0).parts().keySet().iterator().next(),model.voxels());
         } else for(var c:model.cells()) for(var entry:c.parts().entrySet()) {
             for(var b:entry.getValue()) {
                 palette.merge(entry.getKey(),(long)b.volume(),Long::sum);

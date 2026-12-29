@@ -16,7 +16,7 @@ final class ModelConversion {
     static Input compile(ModelGeometry model,String id,int x,int y,int z,int grid,List<Integer> installed,
                          Limits limits,BooleanSupplier stop) {
         require(model.parts().size()<=limits.rules,"Expanded objects exceed maxRules="+limits.rules);
-        var bounds=model.parts().getFirst().bounds();
+        var bounds=model.parts().get(0).bounds();
         for(var part:model.parts()) bounds=bounds.union(part.bounds());
         V lo=bounds.lo(),hi=bounds.hi(),origin=new V(lower(lo.x()),lower(lo.y()),lower(lo.z()));
         int w=size(hi.x(),lo.x()),h=size(hi.y(),lo.y()),d=size(hi.z(),lo.z());

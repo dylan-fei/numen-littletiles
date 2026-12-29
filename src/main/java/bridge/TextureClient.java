@@ -145,15 +145,15 @@ final class TextureClient {
         int pixel(int frame,double x,double y) {
             if(x<x0 || x>=x1 || y<y0 || y>=y1) return 0;
             var data=sprite.contents();
-            int i=Math.clamp((int)((u+x*ux+y*uy)*data.width()),0,data.width()-1);
-            int j=Math.clamp((int)((v+x*vx+y*vy)*data.height()),0,data.height()-1);
+            int i=Numbers.clamp((int)((u+x*ux+y*uy)*data.width()),0,data.width()-1);
+            int j=Numbers.clamp((int)((v+x*vx+y*vy)*data.height()),0,data.height()-1);
             int abgr=sprite.getPixelRGBA(frame,i,j);
             return abgr&0xff00ff00 | (abgr&255)<<16 | (abgr>>>16)&255;
         }
     }
 
     private Textures.Tile bake(List<Layer> layers) {
-        int w=1,h=1,tint=layers.getFirst().tint;
+        int w=1,h=1,tint=layers.get(0).tint;
         for(var layer:layers) {
             var s=layer.sprite.contents();
             // A rotated rectangular sprite swaps its two sampling rates.

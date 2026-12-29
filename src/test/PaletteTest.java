@@ -65,7 +65,8 @@ final class PaletteTest {
             assert current().get(q).argb(2,.6,0)==0xff33ffff;
             studio.load(draft.id());
             assert !Arrays.equals(one,Files.readAllBytes(front));
-            assert current().key.equals(Files.readAllLines(draft.dir().resolve("previews.sha256")).getLast());
+            var lines=Files.readAllLines(draft.dir().resolve("previews.sha256"));
+            assert current().key.equals(lines.get(lines.size()-1));
             System.out.println("Material query chars="+page.length()+"; two synthetic atlas generations, alpha, tint and cache repair OK");
         } finally {registry(List.of());}
     }

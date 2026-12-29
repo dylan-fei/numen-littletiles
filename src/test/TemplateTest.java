@@ -55,7 +55,7 @@ final class TemplateTest {
             """,List.of(),outcome->{}).await();
         assert result.finished():result;
         assert staged.size()==16;
-        assert slopes.size()==1 && slopes.getFirst().size()==6 && slopes.getFirst().get(5).equals("east");
+        assert slopes.size()==1 && slopes.get(0).size()==6 && slopes.get(0).get(5).equals("east");
         for(var args:staged) {
             int[] p=args.stream().limit(7).mapToInt(v->((Number)v).intValue()).toArray();
             String rules=(String)args.get(7);

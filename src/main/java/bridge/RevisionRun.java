@@ -177,7 +177,7 @@ final class RevisionRun {
             var ids=page.remaining;
             long total=page.total;
             page=null;
-            loading=Workers.async(()->Studio.io(()->projectPage(projects.parts.load(ids.getFirst()),ids.subList(1,ids.size()),total)));
+            loading=Workers.async(()->Studio.io(()->projectPage(projects.parts.load(ids.get(0)),ids.subList(1,ids.size()),total)));
             return false;
         }
         details=op+" "+entry.to()+" changed="+changed;

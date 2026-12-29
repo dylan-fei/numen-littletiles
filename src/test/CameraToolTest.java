@@ -112,11 +112,11 @@ final class CameraToolTest {
         assert tool.hints().readOnly();
         var reply=host.call(token,NAME,ARGS,5,McpHost.Progress.NONE);
         if(Arrays.stream(ToolAnchor.class.getMethods()).noneMatch(m->m.getName().equals("keepPicture"))) {
-            assert reply.error() && reply.texts().getFirst().contains("0.1.6") && captures.get()==0;
+            assert reply.error() && reply.texts().get(0).contains("0.1.6") && captures.get()==0;
             System.out.println("Camera: older Numen reports missing picture API before capture");
             return;
         }
-        assert !reply.error() && reply.texts().getFirst().equals("camera test"):reply;
+        assert !reply.error() && reply.texts().get(0).equals("camera test"):reply;
         var encode=Class.forName("com.dwinovo.numen.mcp.server.ServerMethods").getDeclaredMethod("encode",McpHost.Result.class);
         encode.setAccessible(true);
         var result=(JsonObject)encode.invoke(null,reply);
@@ -132,12 +132,12 @@ final class CameraToolTest {
         assert (decoded.getRGB(5,5)&0xff0000)>(decoded.getRGB(155,5)&0xff0000);
         rejectStorage=true;
         var refused=host.call(token,NAME,ARGS,5,McpHost.Progress.NONE);
-        assert refused.error() && refused.texts().getFirst().contains("storage unavailable");
+        assert refused.error() && refused.texts().get(0).contains("storage unavailable");
         var unloaded=host.call(token,NAME,ARGS.replace("1.25","-1"),5,McpHost.Progress.NONE);
-        assert unloaded.error() && unloaded.texts().getFirst().contains("unloaded");
+        assert unloaded.error() && unloaded.texts().get(0).contains("unloaded");
         var results=new ArrayList<String>();
         tool.invoke(new ToolCall("bad",NAME,"{",anchor(),results::add));
-        assert results.size()==1 && ToolOutcome.failed(results.getFirst());
+        assert results.size()==1 && ToolOutcome.failed(results.get(0));
         results.clear();
         var call=new ToolCall("cancel",NAME,"{}",anchor(),results::add);
         tool.invoke(call);

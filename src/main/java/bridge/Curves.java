@@ -72,7 +72,7 @@ final class Curves {
         int count=(int)a[0];
         if(count<1||count>128||count!=a[0]) throw new IllegalArgumentException("Array count must be an integer in 1..128");
         if(name.equals("rings")) return rings(a,count);
-        if(!(args.getLast() instanceof Geometry.Solid solid))
+        if(!(args.get(args.size()-1) instanceof Geometry.Solid solid))
             throw new IllegalArgumentException(name+" requires a distance solid such as box, sphere, cylinder or torus");
         return copies(name,a,count,solid.distance());
     }
@@ -92,7 +92,7 @@ final class Curves {
             }
             max=Math.max(max,6*Math.sqrt(d));
         }
-        int count=Math.clamp((int)Math.ceil(Math.sqrt(max*64)),1,512);
+        int count=Numbers.clamp((int)Math.ceil(Math.sqrt(max*64)),1,512);
         double[] p=new double[1+(count+1)*3];
         for(int i=0;i<=count;i++) {
             double t=(double)i/count,u=1-t;
@@ -104,7 +104,7 @@ final class Curves {
     private record Segment(double x,double y,double z,double dx,double dy,double dz,double length2) {
         double distance2(double px,double py,double pz) {
             double u=px-x,v=py-y,w=pz-z;
-            double t=length2==0?0:Math.clamp((u*dx+v*dy+w*dz)/length2,0,1);
+            double t=length2==0?0:Numbers.clamp((u*dx+v*dy+w*dz)/length2,0,1);
             u-=t*dx; v-=t*dy; w-=t*dz;
             return u*u+v*v+w*w;
         }
@@ -189,7 +189,7 @@ final class Curves {
         double step2=dr*dr+dy*dy;
         return new Geometry.Solid((x,y,z)->{
             double u=Math.sqrt(x*x+z*z)-a[1],v=y-a[3];
-            double i=step2==0?0:Math.clamp(Math.rint((u*dr+v*dy)/step2),0,count-1);
+            double i=step2==0?0:Numbers.clamp(Math.rint((u*dr+v*dy)/step2),0,count-1);
             u-=i*dr; v-=i*dy;
             return Math.sqrt(u*u+v*v)-a[5];
         });
@@ -243,7 +243,7 @@ final class Curves {
                     while(k+1<lines.length && s>start+Math.sqrt(lines[k].length2))
                         start+=Math.sqrt(lines[k++].length2);
                     var line=lines[k];
-                    double t=line.length2==0?0:Math.clamp((s-start)/Math.sqrt(line.length2),0,1);
+                    double t=line.length2==0?0:Numbers.clamp((s-start)/Math.sqrt(line.length2),0,1);
                     copies[i]=new Copy(line.x+t*line.dx,line.y+t*line.dy,line.z+t*line.dz,1,0,1);
                 }
             }

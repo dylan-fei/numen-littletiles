@@ -98,7 +98,7 @@ class ProjectTest {
         assert single.diff(index,many,true,()->false).count()==0;
         var empty=new ProjectFiles.Index("empty",base,spec,List.of(),0,0,0);
         assert tiny.diff(many,empty,false,()->false).removed()==90;
-        var tail=tiny.parts.root.resolve(many.ids().getLast()).resolve("model.bin");
+        var tail=tiny.parts.root.resolve(many.ids().get(many.ids().size()-1)).resolve("model.bin");
         Files.write(tail,new byte[]{7},StandardOpenOption.APPEND);
         try { tiny.diff(empty,many,true,()->false); throw new AssertionError("Unchecked part"); }
         catch(java.io.IOException expected) {}

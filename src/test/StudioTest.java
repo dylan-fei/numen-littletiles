@@ -44,10 +44,10 @@ class StudioTest {
         try { stopped.future.get(10,TimeUnit.SECONDS); throw new AssertionError("not cancelled"); }
         catch(CancellationException|ExecutionException expected) {}
         var occupied=new Volumes.Snapshot(32,List.of(new Volumes.Occupied(new Plan.Box(0,0,0,8,32,32),"minecraft:glass",-1)));
-        var full=BridgeTest.sample(8,"stone=1").cells().getFirst();
+        var full=BridgeTest.sample(8,"stone=1").cells().get(0);
         assert Volumes.resolve(full,occupied,"fill",Limits.DEFAULT).voxels()==24576;
         BridgeTest.rejects(()->Volumes.resolve(full,occupied,"append",Limits.DEFAULT));
-        var right=BridgeTest.sample(8,"stone=x>=0").cells().getFirst();
+        var right=BridgeTest.sample(8,"stone=x>=0").cells().get(0);
         assert Volumes.resolve(right,occupied,"append",Limits.DEFAULT).equals(right);
         var same=new Volumes.Snapshot(16,List.of(new Volumes.Occupied(new Plan.Box(0,0,0,16,16,16),"minecraft:stone",-1)));
         assert Volumes.resolve(full,same,"resume",Limits.DEFAULT)==null;

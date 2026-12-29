@@ -40,10 +40,10 @@ final class Delta {
         if(expected.grid()!=actual.grid())
             return Fragments.same(expected,actual,Math.max(expected.grid(),actual.grid()));
         if(expected.full()) {
-            var t=actual.tiles().getFirst();
+            var t=actual.tiles().get(0);
             var id=expected.parts().keySet().iterator().next();
             return t.color()==Tint.color(id) && t.material().equals(Tint.base(id))
-                && expected.parts().get(id).getFirst().equals(t.box());
+                && expected.parts().get(id).get(0).equals(t.box());
         }
         return Fragments.same(expected,actual,expected.grid());
     }

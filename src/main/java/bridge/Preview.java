@@ -48,7 +48,7 @@ final class Preview {
     static void label(BufferedImage image,Textures.View view,boolean dark) {
         Graphics2D g=image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,Math.clamp(image.getWidth()/68,10,14)));
+        g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,Numbers.clamp(image.getWidth()/68,10,14)));
         g.setColor(dark?new Color(0xd3e3ed):new Color(0x425565));
         String text=view.source();
         g.drawString(text,Math.max(8,image.getWidth()-g.getFontMetrics().stringWidth(text)-16),dark?30:19);
@@ -239,8 +239,8 @@ final class Preview {
         Preview p=new Preview(spec,view,textures);
         if(model.cells().size()>=8192 && model.uniform(spec)) {
             int g=spec.grid();
-            String id=model.cells().getFirst().parts().keySet().iterator().next();
-            p.draw(model.cells().getFirst(),new Plan.Box(0,0,0,spec.sx()*g,spec.sy()*g,spec.sz()*g),p.swatch(id));
+            String id=model.cells().get(0).parts().keySet().iterator().next();
+            p.draw(model.cells().get(0),new Plan.Box(0,0,0,spec.sx()*g,spec.sy()*g,spec.sz()*g),p.swatch(id));
         } else p.include(model);
         p.finish(spec,file,view,model.cells().size(),model.boxes());
     }

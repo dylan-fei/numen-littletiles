@@ -41,7 +41,7 @@ final class Geometry {
             default -> 4;
         };
         if (args.size()!=n) throw new IllegalArgumentException(name+" needs "+n+" arguments");
-        Node last=args.getLast();
+        Node last=args.get(args.size()-1);
         boolean transform = switch(name) {
             case "move","turn","repeat","mirror","shell","extrude" -> true;
             default -> false;

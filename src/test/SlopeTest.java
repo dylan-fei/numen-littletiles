@@ -28,11 +28,11 @@ final class SlopeTest {
             assert studio.load(d.id()).equals(d);
             var bp=TagParser.parseTag(Files.readString(d.dir().resolve("blueprint.snbt")));
             assert Blueprint.decode(bp,0,80,0,()->false,studio.limits).plan().equals(plan);
-            assert Models.move(d,0,80,0,"right",()->false,studio.limits).plan().cells().getFirst()
-                .parts().get("minecraft:stone").getFirst().roof().equals(r.rotate("right"));
+            assert Models.move(d,0,80,0,"right",()->false,studio.limits).plan().cells().get(0)
+                .parts().get("minecraft:stone").get(0).roof().equals(r.rotate("right"));
             if(r.nw()==16 && r.ne()==0) Files.copy(d.dir().resolve("front.png"),Path.of("build","slope.png"),StandardCopyOption.REPLACE_EXISTING);
         }
-        var east=Design.slope(new Design.Ramp(0,0,0,16,"stone","east"),studio.limits).plan().cells().getFirst();
+        var east=Design.slope(new Design.Ramp(0,0,0,16,"stone","east"),studio.limits).plan().cells().get(0);
         var cap=Plan.cell(0,0,0,16,Map.of("minecraft:glass",List.of(new Plan.Box(0,12,0,4,16,4))));
         var mixed=Fragments.join(east,cap,16,studio.limits);
         assert mixed.inclined() && mixed.boxes()==2;
@@ -40,7 +40,7 @@ final class SlopeTest {
         var both=studio.save(new Plan.Spec(0,0,0,1,1,1,16,"both"),together).get();
         assert studio.load(both.id()).plan().equals(together);
         assert Blueprint.decode(Blueprint.export(both.spec(),together),0,0,0,()->false,studio.limits).plan().equals(together);
-        var airCap=new Volumes.Snapshot(16,List.of(new Volumes.Occupied(cap.parts().get("minecraft:glass").getFirst(),"minecraft:glass",-1)));
+        var airCap=new Volumes.Snapshot(16,List.of(new Volumes.Occupied(cap.parts().get("minecraft:glass").get(0),"minecraft:glass",-1)));
         assert Volumes.resolve(east,airCap,"append",studio.limits)==east;
         var pts=List.of(0,0,0, 16,0,0, 16,0,16, 0,0,16, 4,16,4, 12,16,4, 12,12,12, 4,16,12);
         var sculpt=Design.edit(studio,new Design.Vertices(1,80,1,16,"stone",pts),()->false);

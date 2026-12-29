@@ -24,7 +24,7 @@ record RawMesh(List<Tri> faces) {
         Bounds union(Bounds b) {return new Bounds(lo.min(b.lo),hi.max(b.hi));}
     }
     Bounds bounds(){
-        V lo=faces.getFirst().a(),hi=lo;
+        V lo=faces.get(0).a(),hi=lo;
         for(Tri t:faces){
             lo=lo.min(t.a).min(t.b).min(t.c);
             hi=hi.max(t.a).max(t.b).max(t.c);

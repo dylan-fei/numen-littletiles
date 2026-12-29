@@ -24,8 +24,8 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
     }
 
     boolean uniform(Spec s) {
-        if(cells.size()!=(long)s.sx*s.sy*s.sz||cells.isEmpty()||!cells.getFirst().full()) return false;
-        var parts=cells.getFirst().parts;
+        if(cells.size()!=(long)s.sx*s.sy*s.sz||cells.isEmpty()||!cells.get(0).full()) return false;
+        var parts=cells.get(0).parts;
         for(Cell cell:cells) if(!cell.full()||!cell.parts.equals(parts)) return false;
         return true;
     }
@@ -37,7 +37,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         var cache=SOLIDS.get();
         if(cache.size()>512) cache.clear();
         var parts=cache.get(id);
-        if(parts==null||parts.get(id).getFirst().u()!=g) {
+        if(parts==null||parts.get(id).get(0).u()!=g) {
             parts=Map.of(id,List.of(new Box(0,0,0,g,g,g)));
             cache.put(id,parts);
         }
@@ -195,7 +195,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
         short[] ruleMats = new short[candidates.size()];
         int nextId = 1;
         if (candidates.size() == 1) {
-            palette[1] = candidates.getFirst().material;
+            palette[1] = candidates.get(0).material;
             ruleMats[0] = 1;
         } else {
             var matToId = new HashMap<String, Short>(candidates.size() * 2);
@@ -371,7 +371,7 @@ record Plan(List<Cell> cells, long voxels, int boxes) {
                 boxes++;
             }
         }
-        if(boxes==1&&voxels==g*g*g&&parts.values().iterator().next().getFirst().roof()==null)
+        if(boxes==1&&voxels==g*g*g&&parts.values().iterator().next().get(0).roof()==null)
             return solid(x,y,z,g,parts.keySet().iterator().next());
         if(parts.keySet().stream().anyMatch(id->id.indexOf('#')>=0))
             cmdLen=60+digits(x)+digits(y)+digits(z)+digits(g)+Tint.command(parts,g).length();

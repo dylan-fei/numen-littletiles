@@ -45,54 +45,52 @@ final class ModelJobs {
         var limits=studio.limits;
         JsonObject json;
         String notes="";
-        switch(job) {
-            case Material.Search a -> {return info(Palette.page(textures,a.filter(),null,a.page()));}
-            case Material.Match a -> {return info(Palette.page(textures,a.filter(),Palette.parse(a.color()),a.page()));}
-            case Material.Detail a -> {return info(Palette.detail(textures,material(a.material())));}
-            case Material.Sample a -> {return info(Palette.sample(studio,textures,material(a.material())));}
-            case Model.ListModels ignored -> {return info(ModelSource.list(studio));}
-            case Model.Read a -> {
-                var rev=ModelSource.load(studio,a.id());
-                return CompletableFuture.completedFuture(report(rev,read(rev.source(),a.path(),a.page()),null));
-            }
-            case Model.Create a -> json=ModelSource.parse(a.json(),limits);
-            case Model.Open a -> json=a.source().endsWith(".json")?ModelSource.imported(studio,a.source())
-                :ModelSource.load(studio,a.source()).source();
-            case Model.Revise a -> json=ModelSource.merge(ModelSource.load(studio,a.id()).source(),
-                ModelSource.parse(a.patch(),limits));
-            case Model.Import a -> {
-                var imported=ModelImport.read(studio,a.file(),a.span(),textures,stop);
-                json=imported.doc(); notes=imported.notes();
-            }
-            case Model.Output a -> {
-                var rev=ModelSource.load(studio,a.id());
-                var g=ModelGeometry.build(rev.source(),limits,stop);
-                ModelViews.export(g.mesh(),rev.dir(),stop);
-                return CompletableFuture.completedFuture(report(rev,"original.glb original.obj original.mtl",g));
-            }
-            case Model.Render a -> {
-                var rev=ModelSource.load(studio,a.id());
-                var g=ModelGeometry.build(rev.source(),limits,stop);
-                var bounds=g.mesh().bounds();
-                var img=RawRender.render(g.mesh().faces(),bounds.lo(),bounds.hi(),a.azimuth(),a.elevation(),a.width(),stop,textures);
-                Path path=rev.dir().resolve("raw-"+Math.floorMod(a.azimuth(),360)+"-"+a.elevation()+"-"+a.width()+".png");
-                ModelViews.png(img,path);
-                return CompletableFuture.completedFuture(report(rev,studio.relative(path)+"\n"+textures.source(),g));
-            }
-            case Model.Compare a -> {
-                var rev=ModelSource.load(studio,a.id());
-                var g=ModelGeometry.build(rev.source(),limits,stop);
-                String path=ModelViews.compare(studio,a,rev,g.mesh(),textures,stop);
-                return CompletableFuture.completedFuture(report(rev,path+"\n"+textures.source(),g));
-            }
-            case Model.Convert a -> {
-                var rev=ModelSource.load(studio,a.id());
-                var g=ModelGeometry.build(rev.source(),limits,stop);
-                var input=ModelConversion.compile(g,rev.id(),a.x(),a.y(),a.z(),a.grid(),grids,limits,stop);
-                return convert(input);
-            }
-            default -> throw new IllegalArgumentException("Unknown model operation");
+        if(job instanceof Material.Search a) {return info(Palette.page(textures,a.filter(),null,a.page()));}
+        else if(job instanceof Material.Match a) {return info(Palette.page(textures,a.filter(),Palette.parse(a.color()),a.page()));}
+        else if(job instanceof Material.Detail a) {return info(Palette.detail(textures,material(a.material())));}
+        else if(job instanceof Material.Sample a) {return info(Palette.sample(studio,textures,material(a.material())));}
+        else if(job instanceof Model.ListModels ignored) {return info(ModelSource.list(studio));}
+        else if(job instanceof Model.Read a) {
+            var rev=ModelSource.load(studio,a.id());
+            return CompletableFuture.completedFuture(report(rev,read(rev.source(),a.path(),a.page()),null));
         }
+        else if(job instanceof Model.Create a) json=ModelSource.parse(a.json(),limits);
+        else if(job instanceof Model.Open a) json=a.source().endsWith(".json")?ModelSource.imported(studio,a.source())
+            :ModelSource.load(studio,a.source()).source();
+        else if(job instanceof Model.Revise a) json=ModelSource.merge(ModelSource.load(studio,a.id()).source(),
+            ModelSource.parse(a.patch(),limits));
+        else if(job instanceof Model.Import a) {
+            var imported=ModelImport.read(studio,a.file(),a.span(),textures,stop);
+            json=imported.doc(); notes=imported.notes();
+        }
+        else if(job instanceof Model.Output a) {
+            var rev=ModelSource.load(studio,a.id());
+            var g=ModelGeometry.build(rev.source(),limits,stop);
+            ModelViews.export(g.mesh(),rev.dir(),stop);
+            return CompletableFuture.completedFuture(report(rev,"original.glb original.obj original.mtl",g));
+        }
+        else if(job instanceof Model.Render a) {
+            var rev=ModelSource.load(studio,a.id());
+            var g=ModelGeometry.build(rev.source(),limits,stop);
+            var bounds=g.mesh().bounds();
+            var img=RawRender.render(g.mesh().faces(),bounds.lo(),bounds.hi(),a.azimuth(),a.elevation(),a.width(),stop,textures);
+            Path path=rev.dir().resolve("raw-"+Math.floorMod(a.azimuth(),360)+"-"+a.elevation()+"-"+a.width()+".png");
+            ModelViews.png(img,path);
+            return CompletableFuture.completedFuture(report(rev,studio.relative(path)+"\n"+textures.source(),g));
+        }
+        else if(job instanceof Model.Compare a) {
+            var rev=ModelSource.load(studio,a.id());
+            var g=ModelGeometry.build(rev.source(),limits,stop);
+            String path=ModelViews.compare(studio,a,rev,g.mesh(),textures,stop);
+            return CompletableFuture.completedFuture(report(rev,path+"\n"+textures.source(),g));
+        }
+        else if(job instanceof Model.Convert a) {
+            var rev=ModelSource.load(studio,a.id());
+            var g=ModelGeometry.build(rev.source(),limits,stop);
+            var input=ModelConversion.compile(g,rev.id(),a.x(),a.y(),a.z(),a.grid(),grids,limits,stop);
+            return convert(input);
+        }
+        else throw new IllegalArgumentException("Unknown model operation");
         ModelImport.resolve(json,textures);
         var geometry=ModelGeometry.build(json,limits,stop);
         var rev=ModelSource.save(studio,json);

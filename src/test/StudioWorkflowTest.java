@@ -36,7 +36,7 @@ final class StudioWorkflowTest {
         var engine=com.dwinovo.lua.LuaSandbox.builder(new com.dwinovo.lua.LuaSandbox.Limits(1_000_000,10_000_000,
             16<<20,java.time.Duration.ofSeconds(20)))
             .function("littletiles.model","create",args->{
-                samples.add((String)args.getFirst());
+                samples.add((String)args.get(0));
                 return Map.of("id","m-test","folder","preview","details","views.png");
             }).build();
         var guide=Files.readString(Path.of("src/main/resources/numen/skills/littletiles/littletiles-building/model.md"));

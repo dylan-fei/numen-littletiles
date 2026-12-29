@@ -69,7 +69,7 @@ final class Palette {
     static String auto(Textures.View view,int target,String filter) {
         var fits=select(view,filter,target,1);
         require(!fits.isEmpty(),view.entries.isEmpty()?"Material catalog still loading":"No material matches this filter");
-        return fits.getFirst().material();
+        return fits.get(0).material();
     }
     static String page(Textures.View view,String query,Integer target,int page) {
         var list=select(view,query,target,page);
