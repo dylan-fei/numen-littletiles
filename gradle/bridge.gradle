@@ -70,8 +70,33 @@ def regression = tasks.register('bridgeTest', JavaExec) {
 }
 tasks.named('test') {
     dependsOn regression
-    // BridgeTest is a standalone assertion runner, not a JUnit test.
+    // BridgeTest is a standalone assertion runner.
     exclude '**/*'
+}
+
+// Optional desktop and stress probes use the same target-specific runtime.
+['packReloadTest': 'PackReloadTest', 'workbenchTest': 'WorkbenchTest', 'showcase': 'Showcase'].each { name, entry ->
+    tasks.register(name, JavaExec) {
+        group = 'verification'
+        dependsOn fixtures, tasks.named('testClasses')
+        mustRunAfter regression
+        javaLauncher = javaToolchains.launcherFor(java.toolchain)
+        classpath = regression.get().classpath
+        mainClass = 'bridge.' + entry
+        enableAssertions = true
+        maxHeapSize = entry == 'PackReloadTest' ? '2G' : '4G'
+        workingDir testHome.get().asFile
+        systemProperty 'file.encoding', 'UTF-8'
+        systemProperty 'java.awt.headless', 'true'
+        def limits = providers.gradleProperty('limits')
+        doFirst {
+            new File(workingDir, 'build').mkdirs()
+            if (entry != 'PackReloadTest') {
+                if (!limits.present) throw new GradleException('Supply -Plimits=<stress-test.properties>')
+                args rootProject.file(limits.get()).absolutePath
+            }
+        }
+    }
 }
 
 def runtimeJar = packaged.flatMap { it.archiveFile }

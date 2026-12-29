@@ -8,7 +8,7 @@
 /config/
 /mods/
 /numen-littletiles-workspaces/
-/.gradle/
+.gradle/
 *.jar
 !/gradle/wrapper/gradle-wrapper.jar
 *.args
