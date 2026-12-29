@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
-/** Static mesh surfaces. No external references, textures, materials or animation playback. */
+/** Static mesh surfaces. External data, textures and animation playback are unsupported. */
 final class MeshIO {
     private record V(double x,double y,double z) {
         V {
@@ -28,6 +28,16 @@ final class MeshIO {
     private final Limits limits;
     private final BooleanSupplier stop;
     private V lo,hi;
+    private boolean captureMaterials;
+    private String currentMaterial="default",currentNode="mesh";
+    private final List<RawMesh.Tri> captured=new ArrayList<>();
+    private final Map<String,String> materialKeys=new LinkedHashMap<>();
+    private final Map<String,Integer> sourceColors=new HashMap<>();
+    private final Map<String,Integer> colors=new LinkedHashMap<>();
+    private final Set<String> warnings=new LinkedHashSet<>();
+    private final Map<String,String> objNodes=new LinkedHashMap<>();
+    private Path importDir;
+    private long mtlBytes;
     private long tests;
     private int visits;
     private MeshIO(Limits limits,BooleanSupplier stop) { this.limits=limits; this.stop=stop; }
@@ -36,11 +46,16 @@ final class MeshIO {
         if(!ok) throw new IllegalArgumentException(message);
     }
     private void add(V a,V b,V c) {
-        if((faces.size()&511)==0) check();
-        require(faces.size()<limits.memory/256,"Mesh triangle budget exceeded");
+        int count=captureMaterials?captured.size():faces.size();
+        if((count&511)==0) check();
+        require(count<limits.memory/256,"Mesh triangle budget exceeded");
         V normal=b.sub(a).cross(c.sub(a));
         if(normal.x==0 && normal.y==0 && normal.z==0) return;
-        faces.add(new Face(a,b,c));
+        if(captureMaterials) {
+            String key=materialKey(currentMaterial);
+            captured.add(new RawMesh.Tri(new RawMesh.V(a.x,a.y,a.z),new RawMesh.V(b.x,b.y,b.z),
+                new RawMesh.V(c.x,c.y,c.z),key,currentNode));
+        } else faces.add(new Face(a,b,c));
         lo=(lo==null?a:lo.min(a)).min(b).min(c);
         hi=(hi==null?a:hi.max(a)).max(b).max(c);
     }
@@ -54,7 +69,21 @@ final class MeshIO {
         require(material.length()<=192 && Plan.BLOCK_ID.matcher(material).matches(),"Invalid mesh material");
         new Plan.Spec(x,y,z,1,1,1,grid,"mesh").check(s.limits);
         MeshIO mesh=new MeshIO(s.limits,stop);
-        mesh.check();
+        mesh.load(s,file);
+        return mesh.sample(x,y,z,span,grid,material);
+    }
+
+    static MeshMaterials readMaterials(Studio s,String file,BooleanSupplier stop) throws IOException {
+        MeshIO mesh=new MeshIO(s.limits,stop);
+        mesh.captureMaterials=true;
+        mesh.load(s,file);
+        return new MeshMaterials(List.copyOf(mesh.captured),Map.copyOf(mesh.colors),List.copyOf(mesh.warnings));
+    }
+
+    private void load(Studio s,String file) throws IOException {
+        require(file.matches("(?i)[a-z0-9_-][a-z0-9_.-]{0,95}[.](obj|stl|gltf|glb)") &&
+            !file.matches("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])[.].*"),"Use a direct mesh filename in imports/");
+        check();
         Path path=s.root.resolve("imports").resolve(file);
         require(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS) &&
             path.toRealPath().startsWith(s.base.toRealPath()) &&
@@ -68,16 +97,105 @@ final class MeshIO {
             require(raw.length<=cap,"Mesh file grew during import");
         }
         try {
+            importDir=path.toRealPath().getParent();
             switch(file.substring(file.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)) {
-                case "obj" -> mesh.text(raw,false);
-                case "stl" -> mesh.stl(raw);
-                case "gltf" -> mesh.gltf(raw,false);
-                case "glb" -> mesh.gltf(raw,true);
+                case "obj" -> { if(captureMaterials) scanMaterials(raw,cap); text(raw,false); }
+                case "stl" -> stl(raw);
+                case "gltf" -> gltf(raw,false);
+                case "glb" -> gltf(raw,true);
             }
         } catch(CancellationException | IllegalArgumentException e) { throw e; }
         catch(RuntimeException e) { throw new IllegalArgumentException("Malformed mesh data",e); }
-        require(!mesh.faces.isEmpty(),"No nondegenerate triangles");
-        return mesh.sample(x,y,z,span,grid,material);
+        require(captureMaterials?!captured.isEmpty():!faces.isEmpty(),"No nondegenerate triangles");
+    }
+
+    private String materialKey(String source) {
+        String existing=materialKeys.get(source);
+        if(existing!=null) return existing;
+        require(materialKeys.size()<limits.materials,"Mesh material budget exceeded");
+        String key="m"+materialKeys.size();
+        Integer rgb=sourceColors.get(source);
+        if(rgb==null) {
+            rgb=0xc0c0c0;
+            warnings.add(key+": missing material "+safeLabel(source)+"; default #c0c0c0");
+        } else warnings.add(key+": "+safeLabel(source));
+        materialKeys.put(source,key);
+        colors.put(key,rgb);
+        return key;
+    }
+    private static String safeLabel(String label) {
+        String s=label.replaceAll("[\\p{Cntrl}]","?");
+        return s.length()>160?s.substring(0,160):s;
+    }
+    private static int srgb(double linear) {
+        require(Double.isFinite(linear) && linear>=0 && linear<=1,"Invalid color component");
+        double c=linear<=0.0031308?linear*12.92:1.055*Math.pow(linear,1/2.4)-0.055;
+        return (int)Math.round(c*255);
+    }
+    private static int channel(String value) {
+        double c=Double.parseDouble(value);
+        require(Double.isFinite(c)&&c>=0&&c<=1,"Invalid MTL Kd");
+        return (int)Math.round(c*255);
+    }
+    private void scanMaterials(byte[] raw,int cap) throws IOException {
+        mtlBytes=raw.length;
+        try(var reader=new BufferedReader(new InputStreamReader(new ByteArrayInputStream(raw),StandardCharsets.UTF_8))) {
+            for(String line;(line=reader.readLine())!=null;) {
+                check();
+                require(line.length()<=65536,"OBJ line too long");
+                int comment=line.indexOf('#');
+                String item=(comment<0?line:line.substring(0,comment)).strip();
+                if(!item.startsWith("mtllib ")) continue;
+                String name=item.substring(7).strip();
+                require(name.matches("(?i)[a-z0-9_-][a-z0-9_.-]{0,95}[.]mtl") &&
+                    !name.matches("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])[.].*"),
+                    "External or unsafe OBJ material library reference rejected");
+                Path file=importDir.resolve(name);
+                if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS)) {
+                    warnings.add("Missing material library "+safeLabel(name));
+                    continue;
+                }
+                require(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) &&
+                    file.toRealPath().getParent().equals(importDir),"Unsafe material library");
+                long size=Files.size(file);
+                require(size<=cap-mtlBytes,"Material libraries exceed import budget");
+                byte[] bytes;
+                try(var in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)) {
+                    bytes=in.readNBytes((int)(cap-mtlBytes)+1);
+                }
+                require(bytes.length<=cap-mtlBytes,"Material library grew during read");
+                mtlBytes+=bytes.length;
+                parseMtl(bytes);
+            }
+        }
+    }
+    private void parseMtl(byte[] raw) throws IOException {
+        String current=null;
+        try(var reader=new BufferedReader(new InputStreamReader(new ByteArrayInputStream(raw),StandardCharsets.UTF_8))) {
+            for(String line;(line=reader.readLine())!=null;) {
+                check();
+                require(line.length()<=65536,"MTL line too long");
+                int comment=line.indexOf('#');
+                String item=(comment<0?line:line.substring(0,comment)).strip();
+                String[] p=item.split("\\s+");
+                if(p[0].equals("newmtl")) {
+                    current=item.substring(6).strip();
+                    require(!current.isBlank() && current.length()<=192,"Invalid MTL material name");
+                } else if(p[0].equals("Kd") && current!=null) {
+                    require(p.length==4,"Unsupported MTL Kd");
+                    require(sourceColors.size()<limits.memory/256||sourceColors.containsKey(current),
+                        "MTL definition budget exceeded");
+                    sourceColors.put(current,(channel(p[1])<<16)|(channel(p[2])<<8)|channel(p[3]));
+                } else if(p[0].startsWith("map_") || p[0].equals("bump") || p[0].equals("disp")) {
+                    // Never resolve or open texture paths.
+                    warnings.add("MTL textures and external texture references ignored");
+                } else if(p[0].equals("d") || p[0].equals("Tr")) {
+                    if(p.length>1 && ((p[0].equals("d") && Double.parseDouble(p[1])<1) ||
+                        (p[0].equals("Tr") && Double.parseDouble(p[1])>0)))
+                        warnings.add("MTL transparency ignored");
+                }
+            }
+        }
     }
 
     // OBJ uses Y up, with fan triangulation for convex polygons. STL uses Z up.
@@ -91,6 +209,26 @@ final class MeshIO {
                 int comment=line.indexOf('#');
                 if(comment>=0) line=line.substring(0,comment);
                 String[] p=line.strip().split("\\s+");
+                if(captureMaterials && !stl && p[0].equals("usemtl")) {
+                    currentMaterial=line.strip().substring(6).strip();
+                    require(!currentMaterial.isEmpty()&&currentMaterial.length()<=192,"Invalid OBJ material name");
+                    continue;
+                }
+                if(captureMaterials && !stl && (p[0].equals("g")||p[0].equals("o"))) {
+                    String label=line.strip().substring(1).strip();
+                    if(!label.isEmpty()) {
+                        require(label.length()<=192,"Invalid OBJ node name");
+                        String node=objNodes.get(label);
+                        if(node==null) {
+                            require(objNodes.size()<Math.min(4096,limits.memory/256),"OBJ node budget exceeded");
+                            node="node"+objNodes.size();
+                            objNodes.put(label,node);
+                            warnings.add(node+": OBJ group "+safeLabel(label));
+                        }
+                        currentNode=node;
+                    }
+                    continue;
+                }
                 if(p[0].equals(stl?"vertex":"v")) {
                     require(p.length>=4 && vertices.size()<limits.memory/128,"Invalid or excessive mesh vertices");
                     V v=new V(Double.parseDouble(p[1]),Double.parseDouble(p[2]),Double.parseDouble(p[3]));
@@ -201,6 +339,7 @@ final class MeshIO {
         doc=JsonParser.parseString(new String(json,StandardCharsets.UTF_8)).getAsJsonObject();
         require(doc.getAsJsonObject("asset").get("version").getAsString().equals("2.0") &&
             array(doc,"extensionsRequired").isEmpty(),"Expected uncompressed core glTF 2.0");
+        if(captureMaterials) readGltfMaterials();
         for(var entry:array(doc,"buffers")) {
             var buffer=entry.getAsJsonObject();
             byte[] data=bin;
@@ -222,7 +361,39 @@ final class MeshIO {
             roots.set(0,array(doc,"nodes").size());
             for(var node:array(doc,"nodes")) for(var child:array(node.getAsJsonObject(),"children")) roots.clear(child.getAsInt());
             roots.stream().forEach(i->node(i,identity(),0));
-        } else for(int i=0;i<array(doc,"meshes").size();i++) mesh(i,identity());
+        } else for(int i=0;i<array(doc,"meshes").size();i++) {
+            currentNode="mesh"+i;
+            mesh(i,identity());
+        }
+    }
+    private void readGltfMaterials() {
+        if(!array(doc,"animations").isEmpty()) warnings.add("glTF animations ignored");
+        for(var img:array(doc,"images")) {
+            var image=img.getAsJsonObject();
+            if(image.has("uri")) {
+                String uri=image.get("uri").getAsString();
+                require(uri.startsWith("data:"),"External glTF image URI rejected");
+            }
+            warnings.add("glTF images and textures ignored");
+        }
+        var materials=array(doc,"materials");
+        require(materials.size()<=limits.materials,"Mesh material budget exceeded");
+        for(int i=0;i<materials.size();i++) {
+            var m=materials.get(i).getAsJsonObject();
+            String label=m.has("name")?m.get("name").getAsString():"material "+i;
+            require(label.length()<=192,"Invalid glTF material name");
+            String source="gltf["+i+"] "+label;
+            var pbr=m.has("pbrMetallicRoughness")?m.getAsJsonObject("pbrMetallicRoughness"):new JsonObject();
+            double[] c=numbers(pbr,"baseColorFactor",1,1,1,1);
+            require(Double.isFinite(c[3])&&c[3]>=0&&c[3]<=1,"Invalid glTF alpha");
+            int rgb=(srgb(c[0])<<16)|(srgb(c[1])<<8)|srgb(c[2]);
+            sourceColors.put(source,rgb);
+            if(pbr.has("baseColorTexture")||pbr.has("metallicRoughnessTexture")||
+                m.has("normalTexture")||m.has("occlusionTexture")||m.has("emissiveTexture"))
+                warnings.add("glTF textures ignored");
+            if(c[3]<1 || m.has("alphaMode")&&!m.get("alphaMode").getAsString().equals("OPAQUE"))
+                warnings.add("glTF transparency ignored");
+        }
     }
     private void node(int idx,double[] parent,int depth) {
         check();
@@ -230,8 +401,11 @@ final class MeshIO {
         var node=item("nodes",idx);
         require(!node.has("skin"),"Bake skinned meshes before import");
         var world=compose(parent,matrix(node));
+        String prior=currentNode;
+        currentNode=(depth==0?"":prior+".")+"node"+idx;
         if(node.has("mesh")) mesh(integer(node,"mesh",-1),world);
         for(var child:array(node,"children")) node(child.getAsInt(),world,depth+1);
+        currentNode=prior;
     }
 
     private record Access(ByteBuffer bytes,int offset,int stride,int count,int type) {
@@ -268,6 +442,17 @@ final class MeshIO {
     private void mesh(int index,double[] world) {
         for(var p:array(item("meshes",index),"primitives")) {
             var primitive=p.getAsJsonObject();
+            if(captureMaterials) {
+                if(primitive.has("material")) {
+                    int id=integer(primitive,"material",-1);
+                    var m=item("materials",id);
+                    String label=m.has("name")?m.get("name").getAsString():"material "+id;
+                    currentMaterial="gltf["+id+"] "+label;
+                } else currentMaterial="default";
+                var attrs=primitive.getAsJsonObject("attributes");
+                for(String key:attrs.keySet()) if(key.startsWith("COLOR_")) warnings.add("glTF vertex colors ignored");
+                if(primitive.has("extensions")) warnings.add("glTF optional primitive extensions ignored");
+            }
             require(integer(primitive,"mode",4)==4&&!primitive.has("targets"),"Expected static glTF TRIANGLES");
             Access pos=access(integer(primitive.getAsJsonObject("attributes"),"POSITION",-1),true);
             Access ids=primitive.has("indices")?access(integer(primitive,"indices",-1),false):null;

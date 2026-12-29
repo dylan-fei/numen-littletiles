@@ -118,6 +118,7 @@ public class BridgeTest {
         CurvesTest.run();
         DeepEditTest.run();
         MeshTest.run();
+        MeshMaterialsTest.run();
         ProjectionTest.run();
         TintTest.run();
         ExportTest.run();
