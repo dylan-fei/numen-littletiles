@@ -31,7 +31,24 @@ final class StudioWorkflowTest {
         assert materials.contains("minecraft:copper_block#be6651")&&materials.contains("minecraft:quartz_block#ecd598"):materials;
         System.out.println(file+" -> "+draft.blocks()+" cells "+draft.boxes()+" boxes "+materials.size()+" materials");
     }
+    private static void luaExamples() throws Exception {
+        var samples=new ArrayList<String>();
+        var engine=com.dwinovo.lua.LuaSandbox.builder(new com.dwinovo.lua.LuaSandbox.Limits(1_000_000,10_000_000,
+            16<<20,java.time.Duration.ofSeconds(20)))
+            .function("littletiles.model","create",args->{
+                samples.add((String)args.getFirst());
+                return Map.of("id","m-test","folder","preview","details","views.png");
+            }).build();
+        var guide=Files.readString(Path.of("src/main/resources/numen/skills/littletiles/littletiles-building/model.md"));
+        for(String example:List.of(Files.readString(Path.of("examples/model.lua")),guide.split("```")[1].substring(3))){
+            var result=engine.start("model",example,List.of(),outcome->{}).await();
+            assert result.finished():result;
+        }
+        assert samples.size()==2 && ModelTest.build(samples.get(0)).parts().size()==3;
+        assert ModelTest.build(samples.get(1)).parts().size()==1;
+    }
     static void run() throws Exception {
+        luaExamples();
         var output=Path.of("build","sail-demo");
         Files.createDirectories(output);
         var root=Files.createTempDirectory(Path.of("build"),"sail-test-");

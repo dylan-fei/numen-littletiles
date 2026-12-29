@@ -12,6 +12,67 @@ NeoForge 模组。Agent 通过 Numen MCP 使用数学公式生成微方块建筑
 
 目标为 Minecraft 1.21.1、NeoForge 21.1.267、Numen 0.1.5 及以上（内嵌的 numen_minecraft 同样要求 0.1.5 及以上）、LittleTiles 1.6.0-pre245、CreativeCore 2.13.58。将一个版本的桥接 JAR 放入 mods，完整重启游戏。多人环境需要服务端和客户端都有相应依赖。仅分发桥接代码，第三方依赖请自行按上游许可获取。
 
+## 先做三维模型，再转 LittleTiles
+
+[Lua 示例](examples/model.lua) · [可编辑帆亭工程](examples/sail.json) · [三维建模技能](src/main/resources/numen/skills/littletiles/littletiles-building/model.md)
+
+`littletiles.model` 使用模组内置的 Java 几何引擎和 CPU 透视渲染器。无需 Blender、Python 或外部进程。用 ApiSearch 精确查询 `select:littletiles.model.create` 等单个函数。建模、渲染和转换任务都不写入世界。
+
+1. 运行 Lua 示例，或将帆亭 JSON 放进当前工作区 imports 目录后调用 `littletiles.model.open("sail.json")`。返回 m- 开头的版本号和目录，内含原始 scene.json 与双视角 views.png。预览有灯光和投影，使用原始三角面。
+2. 用 model.list 找回最近的版本，model.open 也接受版本号。通过 model.read(id,"nodes.crown.children.sail.points",1) 按路径读取控制点，每页最多 1200 个字符。从第 1 页开始，单独读取 materials 查映射、importNotes 查导入说明。
+3. model.revise 通过 JSON 合并补丁保存新版本。数组整组替换，null 删除字段。也可将 scene.json 复制到 imports，用简单文件名保存修改后重新打开。原版本有内容校验，不能手改覆盖。
+4. 确认造型后，单独调用 model.convert 生成普通小方块草稿与四视图。检查 missingMaterials，并通过 model.compare 在相同视角下对照左侧原模和右侧微格。核对现场且获准后，才用**转换后的草稿编号**单独调用 workspace.commit。
+
+```lua
+local m = littletiles.model
+local b = m.revise("SOURCE_ID", [=[{"materials":{"jade":"dark_prismarine#167b87"}}]=])
+print(b.id,b.folder)
+print(m.render(b.id,24,18,800).details)
+print(m.export(b.id).folder)
+```
+
+```lua
+-- 审阅原始模型后，另开 Lua 程序。
+local m = littletiles.model
+local d = m.convert("REVISED_ID",0,80,0,0)
+print(d.id,d.folder,d.details)
+print(m.compare("REVISED_ID",d.id,24,18,640).details)
+```
+
+相机方位角从 +Z 起算，仰角 0–90 度，单视图宽度 320–1200。原始导出包含 original.glb、original.obj、original.mtl，已应用组件变换，颜色按近似值表达。参数、层级和曲面控制点完整保存在 scene.json。原有 scene.export_obj 和 blueprint.snbt 仍然用于转换后的微格。
+
+### 工程格式
+
+schema 1 使用 Y 向上，1 单位等于 1 方块。nodes 以唯一英文名称组织对象。分组使用相同结构的 children。依次应用 scale、rotate（XYZ 角度）和 move 三元组。array 指定 count 和父坐标系中的 step 三元组。材质可继承，也可指定方块、带染色的方块或 materials 表里的名称。重叠处先出现的部件优先，编辑时请保留节点顺序。
+
+| 类型 | 参数 | 转换方式 |
+|---|---|---|
+| box | size 三元组 | 实心 |
+| sphere | radius，可用 scale 拉伸为椭球 | 实心 |
+| cylinder | radius、height、可选顶面半径 top，0 为圆锥 | 实心 |
+| torus | 主半径 radius 与管半径 minor，沿 Y 轴 | 实心 |
+| tube | radius 和 3n+1 个三次贝塞尔控制点 | 表面 |
+| patch | 按行排列的 16 个双三次贝塞尔控制点 | 表面 |
+| mesh | 导入的三角形位置保存在 data 中 | 表面 |
+
+每个点是 XYZ 三元组。基本实体以自身中心定位。steps 控制原模细分，范围 4–128，默认 32。转换锚点对应局部原点，允许负偏移。grid=0 根据包围体积和采样预算选取可用的最高网格。对齐的长方体可按无损的较粗网格采样，实体内部和边界使用自适应细分。转换结果须容纳于单稿。展开后的部件数受 maxRules 限制，仍需满足内存和几何盒预算。必要时降低 steps 或 grid。工程 JSON 上限取 maxImportMiB、maxModelMiB、有效计划内存的 1/32 三者中的最小值。
+
+### 智能材质与多材质模型
+
+[材质技能](src/main/resources/numen/skills/littletiles/littletiles-building/material.md) 按需读取。系统分批枚举当前游戏注册表，按 LittleTiles 对默认状态的支持情况过滤。搜索与匹配结果每页五项，通过 details 获取。可用名称、命名空间或 stone、wood、metal、glass、light、smooth、rough、opaque、transparent 组合筛选。分类和颜色是估算值。
+
+```lua
+local p = littletiles.material
+print(p.search("stone",1).details)
+print(p.match("#38af9f","smooth",1).details)
+print(p.detail("smooth_quartz").details)
+print(p.sample("smooth_quartz#38af9f").details)
+```
+
+用 `model.import_mesh("arch.glb",12)` 导入带同目录 MTL 的 OBJ 或自包含 GLB/glTF。全部对象按最长边一次缩放，最小角对齐零点。按 MTL Kd 或 glTF baseColorFactor 匹配各材质分区。检查 materials 和 importNotes 后再转换。缺失材质按灰色处理，拒绝外部 glTF 资源和越界 MTL。模型贴图、顶点色和透明度不参与转换，导入会提示。可用补丁 `{"materials":{"m0":"iron_block","m1":{"color":"#ad814c","filter":"wood"}}}` 手动指定或重新匹配。匹配会估算底图与染色逐通道相乘后的颜色，并保存具体方块与 RGB。换包后需要重新匹配时，再传自动匹配条件。
+
+单人客户端在加载和换包后分帧采集当前烘焙图集，每面最多 32 × 32 像素。生物群系乘色使用开始采集时的玩家位置，动画取静态帧，透明度用抖动近似。预览用方块坐标投影。特殊模型、光影和不同渲染管线的染色表现可能与游戏不同。采集中、独立服没有客户端资源、缺失面的情况会用近似色回退，图上标注来源。换包后重开工程或重新渲染即可刷新。模组不分发任何资源包贴图。
+
 ## 快速开始
 
 全程使用同一伙伴、世界和维度。先在 Numen ApiSearch 精确查询 `select:littletiles.workspace.stage`。每个伙伴在主人本次登录后首次调用桥接接口时收到简短提示和关键限制，后续事件只推送设置差异。主动调用 `formula.limits()` 时，事件不重复发送已返回的配置。仅重连 MCP 不会重置推送状态。
@@ -34,7 +95,7 @@ local d = w.stage(0,80,0,3,3,3,16,"gold_block@8=sphere(.6);glass=shell(.15,spher
 print(d.id, d.folder, d.details)
 ```
 
-查看返回目录里的 front.png、back.png、top.png 和 elevation.png。渲染使用深度缓冲和近似颜色，玻璃按不透明处理。使用 `w.inspect(id)` 获取文字轮廓和材料分布，或用 `w.project(id)` 向附近主人短暂显示粒子采样点。检查现场和设计，通过后再单独执行以下程序。将占位符换成完整的草稿编号。
+查看返回目录里的 front.png、back.png、top.png 和 elevation.png。图上会标注当前纹理来源。使用 `w.inspect(id)` 获取文字轮廓和材料分布，或用 `w.project(id)` 向附近主人短暂显示粒子采样点。检查现场和设计，通过后再单独执行以下程序。将占位符换成完整的草稿编号。
 
 ```lua
 local w = littletiles.workspace

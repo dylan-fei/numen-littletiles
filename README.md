@@ -12,6 +12,67 @@ This independent community project is distributed under the [MIT License](LICENS
 
 Target versions are Minecraft 1.21.1, NeoForge 21.1.267, Numen 0.1.5 or later including numen_minecraft 0.1.5 or later, LittleTiles 1.6.0-pre245 and CreativeCore 2.13.58. Install one bridge JAR in the mods directory and restart Minecraft. For multiplayer, install compatible versions on both sides. Obtain dependencies separately under their respective licenses.
 
+## Model before voxelization
+
+[Lua example](examples/model.lua) · [Editable sail pavilion](examples/sail.json) · [Model skill](src/main/resources/numen/skills/littletiles/littletiles-building/model.md)
+
+The `littletiles.model` group uses the bridge's own CPU renderer and Java geometry engine. Blender and Python are optional. Numen exposes each function through an exact search such as `select:littletiles.model.create`. Keep the same companion, owner, world and dimension. Each modeling operation runs on background workers and has no world write action.
+
+1. Run the Lua example, or place the pavilion JSON in the workspace `imports/` directory and call `model.open("sail.json")`. The result has an immutable `m-` ID and a folder containing `scene.json` and two perspective views in `views.png`. Review the actual image. Light, shadows and geometry are calculated before conversion.
+2. Reopen by ID or list recent revisions with `model.list()`. Read a field with `model.read(id,"nodes.crown.children.sail.points",1)`. Pages start at 1 and contain up to 1200 characters. Inspect `materials` or `importNotes` separately.
+3. Use `model.revise(id,patch)` to create a new revision. A JSON merge patch replaces arrays as a unit and deletes a key with null. To edit on disk, copy scene.json to imports under a simple filename and open the copy. Saved originals are integrity checked.
+4. After review, call `model.convert(id,x,y,z,grid)` separately. This makes a normal tiled draft and four previews. Check `missingMaterials` and compare the left source and right draft with the same perspective camera. Check the site and get approval before a separate `workspace.commit` using the **draft** ID.
+
+```lua
+local m = littletiles.model
+local b = m.revise("SOURCE_ID", [=[{"materials":{"jade":"dark_prismarine#167b87"}}]=])
+print(b.id,b.folder)
+print(m.render(b.id,24,18,800).details)
+print(m.export(b.id).folder)
+```
+
+```lua
+-- In a new Lua program after reviewing the source.
+local m = littletiles.model
+local d = m.convert("REVISED_ID",0,80,0,0)
+print(d.id,d.folder,d.details)
+print(m.compare("REVISED_ID",d.id,24,18,640).details)
+```
+
+Render angles are degrees from +Z, elevation 0–90, width 320–1200 per view. Export writes original.glb and original.obj plus original.mtl with baked transforms and approximate colors. Keep scene.json for true parameters, hierarchy and control points. The legacy `scene.export_obj` and blueprint.snbt describe the converted draft.
+
+### Scene format
+
+Schema 1 uses Y up and one block per unit. `nodes` maps unique names to objects. A group has `children` in the same format. Scale, XYZ rotation in degrees and translation use `scale`, `rotate`, `move` triples in that order. `array` takes `count` and a parent-space `step` triple. Nodes inherit their parent's material or specify a block, a tinted block, or a key in `materials`. First matching part wins. Preserve node order when editing.
+
+| Type | Parameters | Conversion |
+|---|---|---|
+| box | size [x,y,z] | Solid |
+| sphere | radius, scale for an ellipsoid | Solid |
+| cylinder | radius, height, optional top radius (0 for cone) | Solid |
+| torus | radius and minor radius around Y | Solid |
+| tube | radius and 3n+1 cubic Bézier points | Surface |
+| patch | 16 bicubic Bézier control points in row order | Surface |
+| mesh | Imported triangle positions stored in data | Surface |
+
+Each point is an XYZ triple. Local solids are centered. The optional steps setting controls tessellation (4–128, default 32). The world anchor locates local zero. Negative offsets are preserved. Grid 0 picks the highest enabled resolution fitting bounding volume and sample limits. Aligned boxes can sample at a coarser exact grid. Solids use adaptive subdivision at boundaries. Converted models must fit one draft, expanded parts count against maxRules and actual memory and box budgets still apply. Reduce steps or grid if needed. The editable JSON budget is the smallest of maxImportMiB, maxModelMiB and one thirty-second of the effective plan memory.
+
+### Material search and mesh palettes
+
+Use the [material skill](src/main/resources/numen/skills/littletiles/littletiles-building/material.md) on demand. The registry is filtered by LittleTiles default-state support. Search or match returns five suggestions per page in details. Combine names with wood, metal, glass, stone, light, smooth, rough, opaque or transparent. Tags and color estimates are heuristics.
+
+```lua
+local p = littletiles.material
+print(p.search("stone",1).details)
+print(p.match("#38af9f","smooth",1).details)
+print(p.detail("smooth_quartz").details)
+print(p.sample("smooth_quartz#38af9f").details)
+```
+
+Use `model.import_mesh("arch.glb",12)` for OBJ with a sibling MTL or self-contained GLB/glTF. The entire scene is scaled once to the requested longest side, with its minimum corner at zero. Static triangle groups use MTL Kd or glTF baseColorFactor. Inspect `materials` and `importNotes` before conversion. Unspecified materials default to gray. External glTF resources and unsafe MTL paths are rejected. Mesh UV textures, vertex colors and transparency are ignored with warnings. Use `{"materials":{"m0":"iron_block","m1":{"color":"#ad814c","filter":"wood"}}}` as a revision patch. Matching estimates per-channel multiplication by the base texture and saves the selected block and RGB. Reapply an automatic request to match again after a pack change.
+
+On the integrated client, a time-sliced sampler reads the active baked atlas after loading or resource reload. Each face is sampled at up to 32 × 32 pixels. Biome color uses the player location at capture time. Animation uses a still frame and transparency uses dithering. Previews use block-space projections. Complex models, custom shaders and the exact tint pipeline can differ in game. During capture, on dedicated servers and for missing faces, previews fall back to approximate colors. The image label identifies the source. Reopen or render again to refresh after switching packs. No pack assets ship in the bridge.
+
 ## Start with a preview
 
 Use the same companion, world and dimension throughout. With Numen ApiSearch, start with `select:littletiles.workspace.stage` for the exact signature. The first bridge API call for each companion and owner login sends a short introduction and key limits. Subsequent events report changed settings only. An explicit `formula.limits()` query already returns full settings, so its event skips those values. Reconnecting MCP alone does not reset delivery.
@@ -34,7 +95,7 @@ local d = w.stage(0,80,0,3,3,3,16,"gold_block@8=sphere(.6);glass=shell(.15,spher
 print(d.id, d.folder, d.details)
 ```
 
-Review front.png, back.png, top.png and elevation.png in the returned folder relative to the game directory. These CPU renders show the design with approximate colors and opaque glass. Inspect the actual site for obstructions, players and entities. After review and authorization, run a separate Lua program with the exact ID.
+Review front.png, back.png, top.png and elevation.png in the returned folder relative to the game directory. Check the source label on each CPU preview. Inspect the actual site for obstructions, players and entities. After review and authorization, run a separate Lua program with the exact ID.
 
 ```lua
 print(littletiles.workspace.commit("REVIEWED_DRAFT_ID","keep"))
