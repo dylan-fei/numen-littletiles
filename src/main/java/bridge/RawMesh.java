@@ -31,4 +31,18 @@ record RawMesh(List<Tri> faces) {
         }
         return new Bounds(lo,hi);
     }
+    // Vertices for each level run NW, NE, SE, SW. Faces point outward.
+    private static final int[][] SIDES={{0,1,2,3},{4,7,6,5},{0,4,5,1},{1,5,6,2},{2,6,7,3},{3,7,4,0}};
+    static V[] corners(V lo,V hi) {
+        return new V[]{lo,new V(hi.x,lo.y,lo.z),new V(hi.x,lo.y,hi.z),new V(lo.x,lo.y,hi.z),
+            new V(lo.x,hi.y,lo.z),new V(hi.x,hi.y,lo.z),hi,new V(lo.x,hi.y,hi.z)};
+    }
+    interface Face {void triangle(V a,V b,V c);}
+    static void box(V lo,V hi,Face emit) {
+        V[] v=corners(lo,hi);
+        for(var s:SIDES) {
+            emit.triangle(v[s[0]],v[s[1]],v[s[2]]);
+            emit.triangle(v[s[0]],v[s[2]],v[s[3]]);
+        }
+    }
 }

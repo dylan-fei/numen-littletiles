@@ -122,6 +122,7 @@ public class BridgeTest {
         TintTest.run();
         ExportTest.run();
         RawExportTest.run();
+        ModelTest.run();
         RegionTest.run();
         QualityTest.run();
         JournalTest.run();
