@@ -22,6 +22,8 @@ public final class Bridge {
         NumenPlugins.register("littletiles", api -> {
             skill = new BuildingSkill(api, root);
             api.taskRunner(Construction.Order.class, Construction::new);
+            api.api("model","Editable 3D before conversion.",Model.class);
+            api.api("material","Find blocks and tints.",Material.class);
             api.api("scene","Review and edit. Only update, undo and redo write blocks.",Scene.class);
             api.api("design","Native shapes and components.",Design.class);
             api.api("project","Partition large models.",Projects.class);

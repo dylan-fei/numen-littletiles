@@ -41,7 +41,7 @@ final class DisclosureTest {
 
         // Check each registered Lua signature remains independently discoverable.
         int count=0;
-        for(String group:List.of("formula","design","builder","workspace","scene","project")) {
+        for(String group:List.of("formula","design","builder","workspace","scene","project","material","model")) {
             String prefix="littletiles."+group;
             String docs=ApiSearch.search("select:"+prefix,5,null);
             var fields=Pattern.compile("(?m)^---@field (\\w+) fun\\(").matcher(docs);
@@ -53,7 +53,7 @@ final class DisclosureTest {
                 count++;
             }
         }
-        assert count==63:count;
+        assert count==77:count;
         String stage=ApiSearch.search("select:littletiles.workspace.stage",1,null);
         assert stage.contains("field blocked integer") && stage.contains("-1 if unchecked") && stage.contains("field placed integer");
         assert stage.length()<1100:stage;

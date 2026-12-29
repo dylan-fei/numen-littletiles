@@ -22,6 +22,9 @@ final class Construction implements Task {
         Order(ServerCall call,String mode,Plan.Spec spec,String id) {
             this(call,mode,spec,id,null);
         }
+        Order(ServerCall call,Model.Op op) {
+            this(call,"model",null,"",op);
+        }
         Order(ServerCall call,Object edit) {
             this(call,"stage",null,"",edit);
         }
@@ -54,7 +57,8 @@ final class Construction implements Task {
     private long checkpointAt=256;
     private Resources reservation;
     private Resources.Commands commands=new Resources.Commands();
-    private Workers.Batch batch;
+    private volatile Workers.Batch batch;
+    private CompletableFuture<ModelJobs.Result> modelJob;
     private ProjectFiles projects;
     private ProjectFiles.Builder builder;
     private CompletableFuture<ProjectFiles.Index> opening;
@@ -70,7 +74,7 @@ final class Construction implements Task {
     private History history;
     private int scanned,authorized,placed,blocked,stored;
     private String phase="queued";
-    private boolean paused;
+    private volatile boolean paused;
     private volatile boolean cancelled;
     private TaskResult result;
 
@@ -109,6 +113,14 @@ final class Construction implements Task {
             if(!limits.grids(Bridge.availableGrids()).contains(path.grid()))
                 throw new IllegalArgumentException("Grid unavailable. Check formula.grids()");
             Site.material(NativePaths.material(path));
+        }
+        if(order.edit instanceof Model.Op job) {
+            phase="model "+job.getClass().getSimpleName();
+            modelJob=ModelJobs.run(studio,job,Bridge.availableGrids(),()->cancelled,b->{
+                batch=b;b.paused=paused;
+                if(cancelled)b.cancel();
+            });
+            return;
         }
         phase="loading";
         if(order.project) projects=new ProjectFiles(studio);
@@ -214,7 +226,8 @@ final class Construction implements Task {
                 if(!order.settings.isDone()) return TaskState.RUNNING;
                 limits=order.settings.getNow(null);
                 if(!order.mode.equals("list")&&!(order.edit instanceof Scene.History)) {
-                    int plans=order.edit instanceof Scene.Revise||order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
+                    int plans=order.edit instanceof Model.Convert||order.edit instanceof Model.Compare||order.edit instanceof Model.Import?2:
+                        order.edit instanceof Scene.Revise||order.edit instanceof Workspace.Edit||order.edit instanceof Design.Nodes||order.edit instanceof Design.Revision?3:
                         order.edit instanceof Scene.Change||order.edit instanceof Scene.Patch||order.edit instanceof Workspace.Transform||order.edit instanceof Design.Copies?2:1;
                     reservation=Resources.reserve(player.getUUID(),limits,order.spec!=null&&order.mode.equals("stage"),plans);
                     if(reservation==null) {
@@ -228,6 +241,14 @@ final class Construction implements Task {
                 if(order.spec!=null && !limits.grids(Bridge.availableGrids()).contains(order.spec.grid()))
                     throw new IllegalArgumentException("Grid unavailable. Check formula.limits()");
                 begin();
+            }
+            if(modelJob!=null) {
+                if(!modelJob.isDone())return TaskState.RUNNING;
+                var completed=modelJob.join();
+                for(var id:completed.materials())Site.material(id);
+                var report=completed.report();
+                result=TaskResult.ok("LittleTiles model "+report.id()+" changed=0",report);
+                return finish(player,TaskState.SUCCESS);
             }
             if(revision!=null) {
                 boolean complete=revision.tick(player,gate,ms);
@@ -477,7 +498,11 @@ final class Construction implements Task {
     }
     private TaskState finish(NumenPlayer player,TaskState state) {
         ACTIVE.remove(player,this);
-        if(reservation!=null) reservation.close();
+        if(reservation!=null) {
+            var held=reservation;
+            if(modelJob!=null&&!modelJob.isDone()) modelJob.whenComplete((value,error)->held.close());
+            else held.close();
+        }
         if(batch!=null) batch.cancel();
         if(builder!=null) builder.cancel();
         return state;
