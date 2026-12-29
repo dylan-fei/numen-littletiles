@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CompletableFuture;
-import net.neoforged.fml.loading.FMLPaths;
 import java.util.function.Consumer;
 
 /** The first event uses only the safety and discovery preamble of the bundled skill. */
@@ -62,7 +61,7 @@ final class BuildingSkill {
         var owner=player.resolveOwnerPlayer();
         int login=owner==null ? -1 : owner.getId();
         long sequence=counter.incrementAndGet();
-        var path=FMLPaths.CONFIGDIR.get().resolve("numen-littletiles.properties");
+        var path=Platform.config().resolve("numen-littletiles.properties");
         var read=Workers.async(()->Studio.io(()->{
             var config=Limits.read(path);
             Workers.configure(config.workers);

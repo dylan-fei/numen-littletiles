@@ -4,7 +4,6 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.world.phys.Vec3;
@@ -50,7 +49,7 @@ final class CameraGl implements AutoCloseable {
             bound[i]=glGetInteger(GL_TEXTURE_BINDING_2D);
         }
         GlStateManager._activeTexture(active);
-        RenderSystem.getModelViewStack().pushMatrix();
+        ClientPlatform.push();
     }
     void prepare(Matrix4f perspective,float far,Vec3 sky) {
         RenderSystem.disableScissor();
@@ -70,14 +69,14 @@ final class CameraGl implements AutoCloseable {
     }
     static void position(TextureTarget target,Matrix4f model) {
         target.bindWrite(true);
-        RenderSystem.getModelViewStack().set(model);
+        ClientPlatform.set(model);
         RenderSystem.applyModelViewMatrix();
     }
     @Override public void close() {
         GlStateManager._glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
         GlStateManager._glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
         RenderSystem.viewport(viewport[0],viewport[1],viewport[2],viewport[3]);
-        RenderSystem.getModelViewStack().popMatrix();
+        ClientPlatform.pop();
         RenderSystem.applyModelViewMatrix();
         RenderSystem.setProjectionMatrix(projection,sorting);
         RenderSystem.setTextureMatrix(texture);
@@ -104,7 +103,7 @@ final class CameraGl implements AutoCloseable {
         GlStateManager._activeTexture(active);
         glPixelStorei(GL_PACK_ALIGNMENT,pack);
         glPixelStorei(GL_UNPACK_ALIGNMENT,unpack);
-        BufferUploader.invalidate();
+        ClientPlatform.invalidate();
         GlStateManager._glBindVertexArray(vao);
         GlStateManager._glBindBuffer(GL_ARRAY_BUFFER,array);
         GlStateManager._glUseProgram(program);

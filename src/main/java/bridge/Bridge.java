@@ -4,32 +4,23 @@ import com.dwinovo.numen.api.NumenPlugins;
 import com.dwinovo.numen.api.sdk.*;
 import com.dwinovo.numen.script.ApiError;
 import com.dwinovo.numen.script.ErrorKind;
-import net.neoforged.fml.common.Mod;
 import team.creative.littletiles.common.grid.LittleGrid;
 import java.util.*;
 
-@Mod("numen_littletiles")
 public final class Bridge {
     static volatile BuildingSkill skill;
-
-    public Bridge(net.neoforged.bus.api.IEventBus bus) {
-        Projection.register(bus);
-        MaterialRegistry.register(bus);
-        CameraAccess.register(bus);
-        register(com.dwinovo.numen.api.platform.Services.platform().modResource("numen_littletiles", "numen"));
-    }
 
     static BuildingSkill register(java.nio.file.Path root) {
         NumenPlugins.register("littletiles", api -> {
             skill = new BuildingSkill(api, root);
             api.taskRunner(Construction.Order.class, Construction::new);
-            api.api("model","Editable 3D before conversion.",Model.class);
-            api.api("material","Find blocks and tints.",Material.class);
-            api.api("scene","Review and edit. Only update, undo and redo write blocks.",Scene.class);
-            api.api("design","Native shapes and components.",Design.class);
-            api.api("project","Partition large models.",Projects.class);
-            api.api("workspace","Save drafts and commit by ID.",Workspace.class);
-            api.api("formula","Multi-material solids and limits.",Bridge.class);
+            Libraries.register(api,"model","Editable 3D before conversion.",Model.class);
+            Libraries.register(api,"material","Find blocks and tints.",Material.class);
+            Libraries.register(api,"scene","Review and edit. Only update, undo and redo write blocks.",Scene.class);
+            Libraries.register(api,"design","Native shapes and components.",Design.class);
+            Libraries.register(api,"project","Partition large models.",Projects.class);
+            Libraries.register(api,"workspace","Save drafts and commit by ID.",Workspace.class);
+            Libraries.register(api,"formula","Multi-material solids and limits.",Bridge.class);
         });
         return skill;
     }

@@ -7,7 +7,6 @@ import com.dwinovo.numen.api.task.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.LevelResource;
-import net.neoforged.fml.loading.FMLPaths;
 
 import java.util.*;
 import java.util.concurrent.*;
@@ -219,7 +218,7 @@ final class Construction implements Task {
             if(level!=player.serverLevel()||!owner.equals(player.getOwnerUuid())||!player.isAlive())
                 throw new IllegalStateException("Owner, body or dimension changed");
             if(paused) return TaskState.RUNNING;
-            double ms=level.getServer().getAverageTickTimeNanos()/1_000_000.0;
+            double ms=Platform.tickMillis(level.getServer());
             Workers.tickTime(ms);
             if(studio==null) {
                 ACTIVE.put(player,this);
@@ -237,7 +236,7 @@ final class Construction implements Task {
                         return TaskState.RUNNING;
                     }
                 }
-                studio=new Studio(FMLPaths.GAMEDIR.get(),owner,player.getUUID(),dimension,limits);
+                studio=new Studio(Platform.game(),owner,player.getUUID(),dimension,limits);
                 if(order.spec!=null && !limits.grids(Bridge.availableGrids()).contains(order.spec.grid()))
                     throw new IllegalArgumentException("Grid unavailable. Check formula.limits()");
                 begin();

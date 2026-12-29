@@ -64,17 +64,18 @@ try {
     $cp = $cp.Replace('\','/')
     $utf = [Text.UTF8Encoding]::new($false)
     [IO.File]::WriteAllText("$PSScriptRoot/$out/path.args", ('-cp "' + $cp + '"'), $utf)
-    $main = (Get-ChildItem src/main/java -Recurse -Filter *.java).FullName
+    $platform = "versions/neoforge-1.21.1"
+    $main = (Get-ChildItem src/main/java,"$platform/java" -Recurse -Filter *.java).FullName
     javac "-J-Duser.language=en" -Xlint:deprecation -encoding UTF-8 -proc:none -parameters --release 21 "@$out/path.args" -d "$out/classes" $main
     if ($LASTEXITCODE) { throw 'Compile failed' }
     [IO.File]::WriteAllText("$PSScriptRoot/$out/test.args", ('-cp "' + $out + '/classes' + $sep + $out + '/tests' + $sep + $cp + '"'), $utf)
-    $tests = (Get-ChildItem src/test -Recurse -Filter *.java).FullName
+    $tests = (Get-ChildItem src/test,"$platform/test" -Recurse -Filter *.java).FullName
     javac -encoding UTF-8 -proc:none --release 21 "@$out/test.args" -d "$out/tests" $tests
     if ($LASTEXITCODE) { throw 'Test compile failed' }
     java -ea "@$out/test.args" bridge.BridgeTest
     if ($LASTEXITCODE) { throw 'Tests failed' }
     $artifact = "numen-littletiles-0.9.8-beta.jar"
-    jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources . LICENSE THIRD_PARTY_NOTICES.md LICENSES
+    jar --create --file "build/$artifact" -C "$out/classes" . -C src/main/resources . -C "$platform/resources" . LICENSE THIRD_PARTY_NOTICES.md LICENSES
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     $entries = jar tf "build/$artifact"
     if ($LASTEXITCODE -or ($entries -match '^team/creative/|Test\.class$')) {

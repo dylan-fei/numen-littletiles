@@ -10,14 +10,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.common.NeoForge;
 
 /** Snapshots the active baked atlas on the client, never sharing game objects with workers. */
 final class TextureClient {
@@ -28,21 +22,13 @@ final class TextureClient {
     private static List<String> seen;
     private static TextureClient batch;
 
-    static void register(IEventBus bus) {
-        bus.addListener(TextureClient::registerReload);
-        NeoForge.EVENT_BUS.addListener(TextureClient::tick);
-    }
-
-    private static void registerReload(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener((ResourceManagerReloadListener)manager->reset());
-    }
-    private static void reset() {
+    static void reset() {
         batch=null;
         world=null;
         seen=null;
         if(!Textures.registered().isEmpty()) Textures.invalidate();
     }
-    private static void tick(ClientTickEvent.Post event) {
+    static void tick() {
         var mc=Minecraft.getInstance();
         var ids=Textures.registered();
         if(mc.level!=world || ids!=seen) {
@@ -84,7 +70,7 @@ final class TextureClient {
         // The null direction requests non-culled quads (for example, a tinted overlay).
         for(int i=0;i<=6;i++) {
             random.setSeed(42L);
-            var quads=model.getQuads(state,i==6?null:FACES[i],random,ModelData.EMPTY,null);
+            var quads=model.getQuads(state,i==6?null:FACES[i],random,ClientPlatform.EMPTY,null);
             if(quads.size()>64) return;
             for(var quad:quads) {
                 var sprite=quad.getSprite();
@@ -113,8 +99,8 @@ final class TextureClient {
             int offset=i*(a.length/4);
             float x=Float.intBitsToFloat(a[offset]),y=Float.intBitsToFloat(a[offset+1]),z=Float.intBitsToFloat(a[offset+2]);
             var sprite=q.getSprite();
-            float u=sprite.getUOffset(Float.intBitsToFloat(a[offset+4]));
-            float v=sprite.getVOffset(Float.intBitsToFloat(a[offset+5]));
+            float u=(Float.intBitsToFloat(a[offset+4])-sprite.getU0())/(sprite.getU1()-sprite.getU0());
+            float v=(Float.intBitsToFloat(a[offset+5])-sprite.getV0())/(sprite.getV1()-sprite.getV0());
             return switch(q.getDirection()) {
                 case DOWN -> new Corner(x,1-z,u,v);
                 case UP -> new Corner(x,z,u,v);

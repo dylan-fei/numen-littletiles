@@ -10,18 +10,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import team.creative.creativecore.common.util.math.base.Facing;
 import team.creative.littletiles.common.action.*;
-import team.creative.littletiles.common.action.source.LittleActionSource;
 import team.creative.littletiles.common.block.entity.BETiles;
 import team.creative.littletiles.common.block.little.tile.LittleTile;
 import team.creative.littletiles.common.block.little.tile.group.LittleGroup;
 import team.creative.littletiles.common.grid.LittleGrid;
 import team.creative.littletiles.common.math.box.LittleBox;
 import team.creative.littletiles.common.math.box.collection.LittleBoxesSimple;
-import team.creative.littletiles.common.math.vec.LittleVecGrid;
-import team.creative.littletiles.common.placement.*;
-import team.creative.littletiles.common.placement.mode.PlacementMode;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -102,7 +97,7 @@ final class Site {
             return;
         }
         if(player.isSpectator()||!player.mayBuild()) throw new IllegalStateException("Building unavailable");
-        var source=(LittleActionSource)(Object)player;
+        var source=Platform.source(player);
         var grid=LittleGrid.get(change.cell.grid());
         if(undo) {
             var boxes=new LittleBoxesSimple(change.pos(),grid);
@@ -117,8 +112,7 @@ final class Site {
             part.forEach(b->boxes.add(box(b)));
             group.addTileFast(grid,new LittleTile(material(id),Tint.color(id),boxes));
         });
-        var origin=new PlacementPosition(change.pos(),new LittleVecGrid(),Facing.UP);
-        var preview=PlacementPreview.create(player.serverLevel(),group,PlacementMode.ALL,origin);
+        var preview=Platform.preview(player,group,change.pos());
         var action=new LittleActionPlace(LittleActionPlace.PlaceAction.ABSOLUTE,preview);
         action.toVanilla=false;
         if(!action.action(source)) throw new IllegalStateException("LittleTiles rejected placement at "+change.pos());

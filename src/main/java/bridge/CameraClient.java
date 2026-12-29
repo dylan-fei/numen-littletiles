@@ -3,11 +3,6 @@ package bridge;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.*;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
 import java.awt.image.*;
 import javax.imageio.ImageIO;
 import java.io.*;
@@ -26,17 +21,8 @@ final class CameraClient {
     private CameraTerrain terrain;
     private int wanted,allowed;
 
-    static void register(IEventBus bus) {
-        CameraTool.register(CameraClient::capture);
-        bus.addListener(CameraClient::resources);
-        NeoForge.EVENT_BUS.addListener(CameraClient::frame);
-        NeoForge.EVENT_BUS.addListener(CameraClient::logout);
-    }
-    private static void resources(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener((ResourceManagerReloadListener)manager->abort("Resource reload during screenshot"));
-    }
-    private static void logout(ClientPlayerNetworkEvent.LoggingOut event){abort("Disconnected during screenshot");}
-    private static void abort(String reason) {
+    static void register() { CameraTool.register(CameraClient::capture); }
+    static void abort(String reason) {
         if(active!=null)active.fail(new IllegalStateException(reason));
     }
     private CameraClient(ClientLevel world,CameraSpec spec,AtomicBoolean cancelled,
@@ -56,7 +42,7 @@ final class CameraClient {
             var camera=new CameraClient(mc.level,s,cancelled,result);
             active=camera;
             try {
-                PacketDistributor.sendToServer(new CameraAccess.Request(camera.token,companion,s.x(),s.y(),s.z(),s.chunks()));
+                Network.sendToServer(new CameraAccess.Request(camera.token,companion,s.x(),s.y(),s.z(),s.chunks()));
             } catch(RuntimeException ex){camera.fail(ex);}
         });
         return result.orTimeout(60,TimeUnit.SECONDS);
@@ -70,7 +56,7 @@ final class CameraClient {
         }
         camera.wanted=r.requested();camera.allowed=r.allowed();
     }
-    private static void frame(RenderFrameEvent.Pre event) {
+    static void frame() {
         var camera=active;
         if(camera==null)return;
         try {camera.step();}

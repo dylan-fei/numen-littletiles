@@ -47,8 +47,8 @@ final class NativePathsTest {
             var a=new Design.Curve(-8,67,4,16,"stone#1188cc",path,mode,2);
             var cfg=new InterpolationThicknessConfig();
             cfg.thickness=2;
-            cfg.interpolation=NativePaths.interpolation(mode);
-            var reference=new LittleShapeCurve().build(NativePaths.selection(a,-1),cfg);
+            cfg.interpolation=PathSampler.interpolation(mode);
+            var reference=new LittleShapeCurve().build(PathSampler.selection(a,-1),cfg);
             var d=Workers.async(()->draft(a)).get(15,TimeUnit.SECONDS);
             var p=pixels(a,d);
             assert p.equals(nativePixels(reference)):mode;
@@ -66,10 +66,10 @@ final class NativePathsTest {
                     cfg.axis=axis;
                     cfg.interpolation=mode;
                     cfg.thickness=thickness;
-                    var nativeWall=new LittleShapeCurveWall().build(NativePaths.selection(a,-1),cfg);
+                    var nativeWall=new LittleShapeCurveWall().build(PathSampler.selection(a,-1),cfg);
                     var d=draft(a);
                     assert pixels(a,d).equals(nativePixels(nativeWall)):a;
-                    var server=NativePaths.wall(a,Limits.DEFAULT,()->false,true);
+                    var server=PathSampler.wall(a,Limits.DEFAULT,()->false,true);
                     assert d.equals(server):"Server wall mismatch "+a;
                 }
             }
@@ -86,7 +86,7 @@ final class NativePathsTest {
                 var a=new Design.Catenary(-3,50,1,16,"iron_block",List.of(-16,0,-8,96,16,32),drop,mode.name(),2);
                 var cfg=new CatenaryConfig();
                 cfg.mode=mode; cfg.drop=drop; cfg.thickness=2;
-                var reference=new LittleShapeCatenary().build(NativePaths.selection(a,-1),cfg);
+                var reference=new LittleShapeCatenary().build(PathSampler.selection(a,-1),cfg);
                 assert pixels(a,draft(a)).equals(nativePixels(reference)):a;
             }
         }
