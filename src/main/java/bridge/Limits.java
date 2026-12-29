@@ -11,6 +11,7 @@ final class Limits {
     final long samples,memory,modelBytes,importBytes;
     final long globalMemory,agentMemory;
     final int concurrentParts,commandWindow;
+    final int cameraChunks,cameraMaxChunks;
     final Studio.Options options;
 
     static Limits read(Path path) throws IOException {
@@ -39,6 +40,8 @@ final class Limits {
         commandWindow=value(p,"commandWindow",32,1,256);
         modelBytes=(long)value(p,"maxModelMiB",64,1,2048)<<20;
         importBytes=(long)value(p,"maxImportMiB",16,1,256)<<20;
+        cameraMaxChunks=value(p,"cameraMaxChunks",16,1,32);
+        cameraChunks=Math.min(cameraMaxChunks,value(p,"cameraChunks",6,1,32));
         options=Studio.Options.parse(p);
     }
     static int value(Properties p,String key,int def,int min,int max) {
@@ -64,6 +67,8 @@ final class Limits {
         Map<Integer,Integer> effective=new LinkedHashMap<>();
         for(int g:grids(installed)) effective.put(g,capacity(g));
         var fields=new LinkedHashMap<String,Object>();
+        fields.put("cameraChunks",cameraChunks);
+        fields.put("cameraMaxChunks",cameraMaxChunks);
         fields.put("maxAxis",axis);
         fields.put("maxBlocks",blocks);
         fields.put("maxSamples",samples);

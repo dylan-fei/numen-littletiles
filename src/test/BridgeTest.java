@@ -126,6 +126,7 @@ public class BridgeTest {
         ModelTest.run();
         PaletteTest.run();
         StudioWorkflowTest.run();
+        CameraSpecTest.run();
         RegionTest.run();
         QualityTest.run();
         JournalTest.run();
