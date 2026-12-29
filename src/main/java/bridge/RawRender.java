@@ -22,23 +22,30 @@ final class RawRender {
     private final float[] shadow,depth;
     private final int[] colors;
     private final BooleanSupplier stop;
-    private final Map<String,Integer> palette=new HashMap<>();
+    private final Textures.View textures;
+    private final Map<String,Preview.Swatch> palette=new HashMap<>();
     private long work;
 
     static BufferedImage render(RawMesh mesh,V lo,V hi,int azimuth,int elevation,int width,BooleanSupplier stop) {
+        return render(mesh.faces(),lo,hi,azimuth,elevation,width,stop,Textures.current());
+    }
+
+    static BufferedImage render(Iterable<RawMesh.Tri> mesh,V lo,V hi,int azimuth,int elevation,int width,
+                                BooleanSupplier stop,Textures.View textures) {
         if(width<320||width>1200||elevation<0||elevation>90)
             throw new IllegalArgumentException("Use width 320..1200 and elevation 0..90 degrees");
         if(stop.getAsBoolean()) throw new CancellationException();
-        var r=new RawRender(lo,hi,azimuth,elevation,width,stop);
+        var r=new RawRender(lo,hi,azimuth,elevation,width,stop,textures);
         r.pass(mesh,true);
         r.pass(mesh,false);
         return r.resolve();
     }
 
-    private RawRender(V lo,V hi,int azimuth,int elevation,int width,BooleanSupplier stop) {
+    private RawRender(V lo,V hi,int azimuth,int elevation,int width,BooleanSupplier stop,Textures.View textures) {
         this.width=width;
         height=width*4/5;
         this.stop=stop;
+        this.textures=textures;
         center=lo.add(hi).mul(.5);
         scale=2/hi.sub(lo).length();
         if(!Double.isFinite(scale)||scale<=0) throw new IllegalArgumentException("Invalid camera bounds");
@@ -78,17 +85,33 @@ final class RawRender {
         if(stop.getAsBoolean()) throw new CancellationException();
     }
 
-    private void pass(RawMesh mesh,boolean lightPass) {
+    // The orthographic light pass interpolates UVs directly. The eye pass stores
+    // UVs divided by camera depth and recovers them with the interpolated reciprocal.
+    private record UV(Textures.Surface surface,int dir,double au,double av,double bu,double bv,double cu,double cv) {
+        static UV of(Textures.Surface surface,int dir,RawMesh.Tri f,double aq,double bq,double cq) {
+            if(surface==null) return null;
+            return new UV(surface,dir,Preview.textureU(dir,f.a().x(),f.a().z())*aq,Preview.textureV(dir,f.a().y(),f.a().z())*aq,
+                Preview.textureU(dir,f.b().x(),f.b().z())*bq,Preview.textureV(dir,f.b().y(),f.b().z())*bq,
+                Preview.textureU(dir,f.c().x(),f.c().z())*cq,Preview.textureV(dir,f.c().y(),f.c().z())*cq);
+        }
+        int sample(double t,double u,double v,double q) {
+            return surface.argb(dir,(t*au+u*bu+v*cu)/q,(t*av+u*bv+v*cv)/q);
+        }
+    }
+
+    private void pass(Iterable<RawMesh.Tri> mesh,boolean lightPass) {
         int i=0;
-        for(var face:mesh.faces()) {
+        for(var face:mesh) {
             if((i++&255)==0) check();
             V a=local(face.a()),b=local(face.b()),c=local(face.c());
             V la=light(a),lb=light(b),lc=light(c);
+            var paint=palette.computeIfAbsent(face.material(),id->Preview.Swatch.of(textures,id));
+            V n=b.sub(a).cross(c.sub(a));
+            int dir=Preview.direction(n.x(),n.y(),n.z());
             if(lightPass) {
-                draw(la,lb,lc,null,null,null,0,0,0);
+                draw(la,lb,lc,null,null,null,0,0,0,UV.of(paint.surface(),dir,face,1,1,1));
                 continue;
             }
-            V n=b.sub(a).cross(c.sub(a));
             double len=n.length();
             if(!(len>0)) continue;
             n=n.mul(1/len);
@@ -96,14 +119,14 @@ final class RawRender {
             double sun=Math.max(0,n.dot(LIGHT));
             double fill=.55+.16*n.y()+.09*Math.max(0,n.dot(right));
             double light=.49*sun;
-            int base=palette.computeIfAbsent(face.material(),Preview::color);
             V u=screen(a),v=screen(b),w=screen(c);
             // Interpolate light coordinates divided by camera depth, then divide by q per sample.
-            draw(u,v,w,la.mul(u.z()),lb.mul(v.z()),lc.mul(w.z()),base,fill,light);
+            draw(u,v,w,la.mul(u.z()),lb.mul(v.z()),lc.mul(w.z()),paint.fallback(),fill,light,
+                UV.of(paint.surface(),dir,face,u.z(),v.z(),w.z()));
         }
     }
 
-    private void draw(V a,V b,V c,V la,V lb,V lc,int base,double ambient,double sun) {
+    private void draw(V a,V b,V c,V la,V lb,V lc,int base,double ambient,double sun,UV uv) {
         boolean map=la==null;
         int w=map?side:width,h=map?side:height,count=map?1:samples;
         int x0=Math.max(0,(int)Math.floor(Math.min(a.x(),Math.min(b.x(),c.x()))));
@@ -131,11 +154,16 @@ final class RawRender {
                     if(u< -1e-8||v< -1e-8||t< -1e-8) continue;
                     double q=t*a.z()+u*b.z()+v*c.z();
                     if((float)q<=buffer[pixel]) continue;
+                    int value=base;
+                    if(uv!=null) {
+                        value=uv.sample(t,u,v,map?1:q);
+                        if(!Preview.covered(value,x,y,k,count)) continue;
+                    }
                     buffer[pixel]=(float)q;
                     if(map) continue;
                     double visible=sun==0?0:visibility((t*la.x()+u*lb.x()+v*lc.x())/q,
                         (t*la.y()+u*lb.y()+v*lc.y())/q,(t*la.z()+u*lb.z()+v*lc.z())/q+bias);
-                    colors[pixel]=tint(base,ambient+sun*visible);
+                    colors[pixel]=tint(value,ambient+sun*visible);
                 }
             }
         }
@@ -191,6 +219,7 @@ final class RawRender {
                 pixels[p]=(int)Math.sqrt(r/samples)<<16|(int)Math.sqrt(g/samples)<<8|(int)Math.sqrt(b/samples);
             }
         }
+        Preview.label(output,textures,false);
         return output;
     }
 }

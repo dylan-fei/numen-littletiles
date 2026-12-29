@@ -97,17 +97,20 @@ final class Studio {
             Files.deleteIfExists(temp);
         }
     }
-    static void sealPreviews(Path dir,boolean project) throws IOException {
+    static void sealPreviews(Path dir,boolean project,Textures.View textures) throws IOException {
         var hashes=new StringBuilder();
         for(int i=0;i<(project?4:5);i++) hashes.append(digest(dir.resolve(asset(i)))).append('\n');
+        hashes.append(textures.key).append('\n');
         replaceAsset(dir.resolve(CHECKSUMS),temp->Files.writeString(temp,hashes));
     }
-    private static BitSet damaged(Path dir,boolean project) throws IOException {
+    private static BitSet damaged(Path dir,boolean project,Textures.View textures) throws IOException {
         Path manifest=dir.resolve(CHECKSUMS);
         String[] hashes=Files.isRegularFile(manifest,LinkOption.NOFOLLOW_LINKS) && Files.size(manifest)<=512
             ? new String(Files.readAllBytes(manifest),java.nio.charset.StandardCharsets.US_ASCII).split("\n")
             : new String[0];
         var missing=new BitSet();
+        int keyIndex=project?4:5;
+        if(hashes.length<=keyIndex || !textures.key.equals(hashes[keyIndex]))missing.set(0,4);
         for(int i=0;i<(project?4:5);i++) {
             Path file=dir.resolve(asset(i));
             if(i>=hashes.length || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)
@@ -116,22 +119,24 @@ final class Studio {
         return missing;
     }
     private static void repairDraft(Path dir,Plan.Spec spec,Plan plan) throws IOException {
-        BitSet bad=damaged(dir,false);
+        var textures=Textures.current();
+        BitSet bad=damaged(dir,false,textures);
         if(bad.isEmpty()) return;
         for(int i=bad.nextSetBit(0);i>=0;i=bad.nextSetBit(i+1)) {
             int view=i;
             replaceAsset(dir.resolve(asset(i)),temp->{
                 if(view==4) Blueprint.write(temp,spec,plan);
-                else Preview.render(spec,plan,temp,view);
+                else Preview.render(spec,plan,temp,view,textures);
             });
         }
-        sealPreviews(dir,false);
+        sealPreviews(dir,false,textures);
     }
     static void repairProject(Path dir,Plan.Spec spec,List<String> ids,Studio parts,long blocks,long boxes) throws IOException {
-        BitSet bad=damaged(dir,true);
+        var textures=Textures.current();
+        BitSet bad=damaged(dir,true,textures);
         if(bad.isEmpty()) return;
         var views=new LinkedHashMap<Integer,Preview>();
-        for(int i=bad.nextSetBit(0);i>=0;i=bad.nextSetBit(i+1)) views.put(i,new Preview(spec,i));
+        for(int i=bad.nextSetBit(0);i>=0;i=bad.nextSetBit(i+1)) views.put(i,new Preview(spec,i,textures));
         for(var id:ids) {
             Plan plan=parts.load(id).plan();
             for(var frame:views.values()) frame.include(plan);
@@ -140,7 +145,7 @@ final class Studio {
             int v=entry.getKey();
             replaceAsset(dir.resolve(asset(v)),temp->entry.getValue().finish(spec,temp,v,blocks,boxes));
         }
-        sealPreviews(dir,true);
+        sealPreviews(dir,true,textures);
     }
     CompletableFuture<Draft> save(Plan.Spec s,Plan plan) {
         return save(s,plan,null,null);
@@ -205,14 +210,15 @@ final class Studio {
             return new Draft(id,s,plan,temp,info);
         })).thenCompose(d->{
             if(d.dir.equals(folder(d.id))) return CompletableFuture.completedFuture(d);
-            if(part) return Workers.async(()->io(()->publish(d)));
+            var textures=Textures.current();
+            if(part) return Workers.async(()->io(()->publish(d,textures)));
             var frames=new CompletableFuture<?>[5];
             for(int i=0;i<4;i++) {
                 int v=i;
                 frames[i]=Workers.async(()->io(()->{
                     String file=Preview.ListHolder.VIEWS[v]+".png";
-                    if(parent==null) Preview.render(s,plan,d.dir.resolve(file),v);
-                    else Preview.patch(s,plan,d.dir.resolve(file),v,parent.resolve(file),dirty);
+                    if(parent==null || !sameGeneration(parent,textures)) Preview.render(s,plan,d.dir.resolve(file),v,textures);
+                    else Preview.patch(s,plan,d.dir.resolve(file),v,parent.resolve(file),dirty,textures);
                     return true;
                 }));
             }
@@ -220,12 +226,17 @@ final class Studio {
                 Blueprint.write(d.dir.resolve("blueprint.snbt"),s,plan);
                 return true;
             }));
-            return CompletableFuture.allOf(frames).thenCompose(ok->Workers.async(()->io(()->publish(d))));
+            return CompletableFuture.allOf(frames).thenCompose(ok->Workers.async(()->io(()->publish(d,textures))));
         });
     }
-    private Draft publish(Draft d) throws IOException {
+    private static boolean sameGeneration(Path dir,Textures.View textures) throws IOException {
+        var file=dir.resolve(CHECKSUMS);
+        return Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) && Files.size(file)<=512
+            && Files.readString(file).endsWith("\n"+textures.key+"\n");
+    }
+    private Draft publish(Draft d,Textures.View textures) throws IOException {
         Path dest=folder(d.id);
-        if(!part) sealPreviews(d.dir,false);
+        if(!part) sealPreviews(d.dir,false,textures);
         synchronized(Studio.class) {
             if (!Files.exists(dest)) Files.move(d.dir,dest,StandardCopyOption.ATOMIC_MOVE);
         }

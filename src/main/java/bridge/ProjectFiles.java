@@ -139,9 +139,11 @@ final class ProjectFiles {
             active.forEach(b->b.paused=value);
         }
         private void check() { if(cancelled) throw new CancellationException(); }
+        private Textures.View textures;
         private void init() {
+            textures=Textures.current();
             frames=new Preview[4];
-            for(int i=0;i<4;i++) frames[i]=new Preview(whole,i);
+            for(int i=0;i<4;i++) frames[i]=new Preview(whole,i,textures);
         }
         CompletableFuture<Index> stage(Plan.Spec spec) {
             whole=spec; pending.push(new Slot(spec,null));
@@ -306,7 +308,7 @@ final class ProjectFiles {
                         check();
                         frames[i].finish(whole,dir.resolve(Preview.ListHolder.VIEWS[i]+".png"),i,blocks,boxes);
                     }
-                    Studio.sealPreviews(dir,true);
+                    Studio.sealPreviews(dir,true,textures);
                     Files.move(dir,target,StandardCopyOption.ATOMIC_MOVE);
                 }
                 frames=null;
