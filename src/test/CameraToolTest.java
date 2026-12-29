@@ -4,6 +4,7 @@ import com.dwinovo.numen.api.agent.llm.ToolOutcome;
 import com.dwinovo.numen.api.agent.tool.*;
 import com.dwinovo.numen.api.mcp.server.*;
 import com.dwinovo.numen.mcp.server.*;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -116,11 +117,15 @@ final class CameraToolTest {
             return;
         }
         assert !reply.error() && reply.texts().getFirst().equals("camera test"):reply;
-        var images=(List<?>)field(reply,"images");
-        assert images.size()==1;
-        var image=images.getFirst();
-        assert field(image,"mimeType").equals("image/jpeg");
-        byte[] jpeg=Base64.getDecoder().decode((String)field(image,"data"));
+        var encode=Class.forName("com.dwinovo.numen.mcp.server.ServerMethods").getDeclaredMethod("encode",McpHost.Result.class);
+        encode.setAccessible(true);
+        var result=(JsonObject)encode.invoke(null,reply);
+        var content=result.getAsJsonArray("content");
+        assert !result.get("isError").getAsBoolean() && content.size()==reply.texts().size()+1;
+        var image=content.get(content.size()-1).getAsJsonObject();
+        assert image.get("type").getAsString().equals("image");
+        assert image.get("mimeType").getAsString().equals("image/jpeg");
+        byte[] jpeg=Base64.getDecoder().decode(image.get("data").getAsString());
         assert Arrays.equals(jpeg,bytes);
         var decoded=ImageIO.read(new ByteArrayInputStream(jpeg));
         assert decoded.getWidth()==160 && decoded.getHeight()==90;
@@ -141,6 +146,6 @@ final class CameraToolTest {
         abandon.invoke(call);
         pending.complete(new CameraTool.Shot(bytes,"late"));
         assert cancelled.get().get() && results.isEmpty() && cache.size()==1;
-        System.out.println("Camera: Numen ExternalHost JPEG fixture, scoped companion, storage failure and cancellation OK");
+        System.out.println("Camera: Numen ExternalHost and MCP image content, scoped companion, storage failure and cancellation OK");
     }
 }
