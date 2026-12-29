@@ -11,6 +11,12 @@ final class CameraSpecTest {
         assert a.chunkX()==-1 && a.chunkZ()==-2 && a.width()==960 && a.height()==540 && a.chunks()==0;
         var b=parse(",\"targetX\":9.75,\"targetY\":75.5,\"targetZ\":-16.25,\"roll\":390,\"chunks\":7");
         assert b.yaw()==-90 && b.pitch()==-45 && b.roll()==30 && b.chunks()==7;
+        var aimed=b.viewRotation().transformDirection(new org.joml.Vector3f(10,10,0).normalize());
+        assert aimed.distance(0,0,-1)<1e-5:aimed;
+        assert a.viewRotation().transformDirection(new org.joml.Vector3f(0,0,1)).distance(0,0,-1)<1e-5;
+        var north=parse(",\"yaw\":180,\"pitch\":30,\"roll\":-20");
+        var target=new org.joml.Vector3f(0,-1,-(float)Math.sqrt(3)).normalize();
+        assert north.viewRotation().transformDirection(target).distance(0,0,-1)<1e-5;
         assert b.radius(7,4,(x,z)->true)==4;
         assert b.radius(7,7,(x,z)->x!=2||z!=1)==2;
         BridgeTest.rejects(()->a.radius(3,4,(x,z)->false));

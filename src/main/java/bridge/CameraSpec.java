@@ -54,6 +54,12 @@ record CameraSpec(double x,double y,double z,float yaw,float pitch,float roll,fl
         check(n==(int)n,"Expected integer for "+key);
         return (int)n;
     }
+    // Minecraft 1.20 looks along +Z in Camera, while 1.21 uses -Z. Construct the
+    // world-to-view matrix explicitly so the renderer and frustum always agree.
+    org.joml.Matrix4f viewRotation() {
+        return new org.joml.Matrix4f().rotationZ((float)toRadians(roll))
+            .rotateX((float)toRadians(pitch)).rotateY((float)toRadians(yaw-180));
+    }
     int chunkX(){return (int)floor(x/16);}
     int chunkZ(){return (int)floor(z/16);}
 

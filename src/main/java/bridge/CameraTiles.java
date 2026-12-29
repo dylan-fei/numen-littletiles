@@ -2,21 +2,14 @@ package bridge;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.Arrays;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.RandomSource;
-import net.neoforged.neoforge.client.model.lighting.FlatQuadLighter;
-import net.neoforged.neoforge.client.model.lighting.QuadLighter;
-import net.neoforged.neoforge.client.model.lighting.SmoothQuadLighter;
 import team.creative.creativecore.client.render.box.QuadGeneratorContext;
 import team.creative.creativecore.client.render.face.RenderBoxFace;
 import team.creative.creativecore.client.render.face.RenderBoxFaceSpecial;
-import team.creative.creativecore.common.level.LevelAccessorFake;
 import team.creative.creativecore.common.util.math.base.Facing;
 import team.creative.littletiles.client.render.tile.LittleRenderBox;
 import team.creative.littletiles.common.block.entity.BETiles;
@@ -36,9 +29,9 @@ final class CameraTiles {
         var mc=Minecraft.getInstance();
         var pos=be.getBlockPos();
         var context=new QuadGeneratorContext();
-        var access=new LevelAccessorFake();
+        var lighting=new TileLighting();
+        var access=lighting.access;
         var random=RandomSource.create(0);
-        QuadLighter smooth=null, flat=null;
         int count=0;
         try {
             synchronized (be) {
@@ -54,7 +47,7 @@ final class CameraTiles {
                             var state=cube.state;
                             access.set(level,pos,state);
                             var model=mc.getBlockRenderer().getBlockModel(state);
-                            var data=model.getModelData(access,pos,state,access.getModelData(pos));
+                            var data=model.getModelData(access,pos,state,lighting.data(pos));
                             random.setSeed(state.getSeed(pos));
                             for (var facing:Facing.VALUES) {
                                 setFace(be,parent,tile,box,cube,mask,facing);
@@ -65,25 +58,7 @@ final class CameraTiles {
                                 if (quads==null || quads.isEmpty()) continue;
                                 if (vertices==null) vertices=buffers.apply(layer);
                                 for (var quad:quads) {
-                                    QuadLighter light;
-                                    if (Minecraft.useAmbientOcclusion() && quad.hasAmbientOcclusion()
-                                            && state.getLightEmission(level,pos)==0) {
-                                        if (smooth==null) smooth=new SmoothQuadLighter(mc.getBlockColors());
-                                        light=smooth;
-                                    } else {
-                                        if (flat==null) flat=new FlatQuadLighter(mc.getBlockColors());
-                                        light=flat;
-                                    }
-                                    // These lighters are local, so camera lighting never replaces the renderer's state.
-                                    light.setup(level,pos,be.getBlockState());
-                                    light.computeLightingForQuad(quad);
-                                    if (cube.emissive) Arrays.fill(light.getComputedLightmap(),LightTexture.FULL_BRIGHT);
-                                    int color=cube.color;
-                                    if (color==-1 && quad.isTinted())
-                                        color=mc.getBlockColors().getColor(state,level,pos,quad.getTintIndex());
-                                    vertices.putBulkData(pose.last(),quad,light.getComputedBrightness(),
-                                        (color>>16&255)/255f,(color>>8&255)/255f,(color&255)/255f,1f,
-                                        light.getComputedLightmap(),OverlayTexture.NO_OVERLAY,true);
+                                    lighting.draw(vertices,pose,level,be,cube,quad);
                                     count++;
                                 }
                             }
@@ -93,10 +68,8 @@ final class CameraTiles {
             }
             return count;
         } finally {
-            if (smooth!=null) smooth.reset();
-            if (flat!=null) flat.reset();
             context.clear();
-            access.set(null,null,null);
+            lighting.close();
         }
     }
 
@@ -112,7 +85,7 @@ final class CameraTiles {
             BETiles other=be;
             if (face!=null && state.outside()) {
                 face.move(facing);
-                other=LittleServerFace.checkforBE(be.getLevel(),facing.toVanilla(),be.getBlockPos());
+                other=TileLighting.neighbor(be,facing);
             }
             faceType=face!=null && other!=null && other.shouldFaceBeRendered(face,tile)
                 ? new RenderBoxFaceSpecial(face.generateFans(),(float)face.grid.pixelLength) : RenderBoxFace.NOT_RENDER;

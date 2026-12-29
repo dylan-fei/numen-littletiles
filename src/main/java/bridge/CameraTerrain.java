@@ -21,7 +21,7 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
 /** Independent world terrain pass using the live chunk data, client block renderer and lightmap. */
-final class CameraTerrain extends Camera implements AutoCloseable {
+final class CameraTerrain implements AutoCloseable {
     private static final long FRAME_NS=3_000_000L;
     record Section(int x,int y,int z,LevelChunkSection data,double distance) {}
     private final CameraSpec spec;
@@ -44,15 +44,14 @@ final class CameraTerrain extends Camera implements AutoCloseable {
 
     CameraTerrain(ClientLevel level,CameraSpec s,int chunks,int clientDistance,BooleanSupplier cancelled) {
         this.level=level;spec=s;this.cancelled=cancelled;
-        radius=s.radius(chunks,clientDistance,level::hasChunk);
-        setPosition(s.x(),s.y(),s.z());
-        setRotation(s.yaw(),s.pitch());
-        rotation().rotateZ((float)Math.toRadians(-s.roll()));
+        // ClientLevel.hasChunk always reports true on 1.20.1. Probe the real cache without loading.
+        radius=s.radius(chunks,clientDistance,this::loaded);
+        Vec3 position=new Vec3(s.x(),s.y(),s.z());
         projection=new Matrix4f().perspective((float)Math.toRadians(s.fov()),(float)s.width()/s.height(),.05f,radius*16f);
-        rotation=new Matrix4f().rotation(rotation().conjugate(new org.joml.Quaternionf()));
+        rotation=s.viewRotation();
         frustum=new Frustum(rotation,projection);
         frustum.prepare(s.x(),s.y(),s.z());
-        sky=level.getSkyColor(getPosition(),1);
+        sky=level.getSkyColor(position,1);
         for(int z=s.chunkZ()-radius;z<=s.chunkZ()+radius;z++) for(int x=s.chunkX()-radius;x<=s.chunkX()+radius;x++) {
             var chunk=level.getChunkSource().getChunk(x,z,TerrainLayer.FULL,false);
             if(chunk==null) throw new IllegalStateException("Client chunk unloaded");
@@ -61,10 +60,13 @@ final class CameraTerrain extends Camera implements AutoCloseable {
                 if(section.hasOnlyAir())continue;
                 int i=x*16,j=level.getSectionYFromSectionIndex(n)*16,k=z*16;
                 if(!frustum.isVisible(new AABB(i,j,k,i+16,j+16,k+16)))continue;
-                sections.add(new Section(i,j,k,section,getPosition().distanceToSqr(i+8,j+8,k+8)));
+                sections.add(new Section(i,j,k,section,position.distanceToSqr(i+8,j+8,k+8)));
             }
         }
         sections.sort(Comparator.comparingDouble(Section::distance));
+    }
+    private boolean loaded(int x,int z) {
+        return level.getChunkSource().getChunk(x,z,TerrainLayer.FULL,false)!=null;
     }
     int radius(){return radius;}
     String stats(){return "sections="+sections.size()+" LittleTiles="+tiles+" tileQuads="+quads;}
@@ -168,7 +170,7 @@ final class CameraTerrain extends Camera implements AutoCloseable {
             }
             while(index<sections.size()) {
                 Section part=sections.get(index);
-                if(!level.hasChunk(part.x>>4,part.z>>4)) throw new IllegalStateException("Section no longer loaded");
+                if(!loaded(part.x>>4,part.z>>4)) throw new IllegalStateException("Section no longer loaded");
                 while(cursor<4096) {
                     int i=cursor++;
                     block(part,i&15,i>>8,i>>4&15);
