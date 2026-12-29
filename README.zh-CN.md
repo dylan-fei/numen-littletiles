@@ -4,6 +4,8 @@
 
 支持 Forge 和 NeoForge。Agent 通过 Numen MCP 使用数学公式生成微方块建筑，在持久化工作区检查四视图、组合草稿，再按版本编号提交到世界。无需额外的 MCP 服务。
 
+modrinth：https://modrinth.com/mod/numen-littletiles
+
 本项目由社区独立开发，原创部分采用 [MIT 许可证](LICENSE)。你可以使用、修改和再分发桥接代码，复制全部或实质性部分时须保留版权及许可声明。游戏、依赖和外部素材仍适用各自的[第三方授权条款](THIRD_PARTY_NOTICES.md)。
 
 **本项目并非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，与两家公司均无关联。**
