@@ -25,19 +25,19 @@ public class PackReloadTest {
   var img=new BufferedImage(16,16,BufferedImage.TYPE_INT_ARGB);
   for(int y=0;y<16;y++)for(int x=0;x<16;x++)img.setRGB(x,y,((x/4+y/4)&1)==0?a:b);
   ImageIO.write(img,"png",file.toFile());
-  return new PathPackResources(new PackLocationInfo(key,Component.literal(key),PackSource.DEFAULT,Optional.empty()),base.resolve(key));
+  return PackApi.pack(base.resolve(key),key);
  }
  static Textures.Tile tile(List<PackResources> packs,String expected)throws Exception {
   try(var manager=new MultiPackResourceManager(PackType.CLIENT_RESOURCES,packs)) {
    var file=manager.getResource(png).orElseThrow();
    if(!expected.equals(file.sourcePackId()))throw new AssertionError("wrong pack");
    try(var in=file.open();var img=NativeImage.read(in)){
-    var content=new SpriteContents(png,new FrameSize(16,16),img,ResourceMetadata.EMPTY);
+    var content=PackApi.sprite(png,img);
     var sprite=new Sprite(content);
     int[] vertices=new int[32];
     for(int i=0;i<4;i++){
      float u=(i==1||i==2)?1:0,v=i>=2?1:0;
-     float[] values={u,1-v,1,0,sprite.getU(u),sprite.getV(v)};
+     float[] values={u,1-v,1,0,u==0?sprite.getU0():sprite.getU1(),v==0?sprite.getV0():sprite.getV1()};
      for(int j=0;j<6;j++)vertices[i*8+j]=Float.floatToRawIntBits(values[j]);
     }
     var quad=new BakedQuad(vertices,-1,Direction.SOUTH,sprite,true);

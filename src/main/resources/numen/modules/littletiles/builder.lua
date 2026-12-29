@@ -1,4 +1,4 @@
--- Centered building templates. Pass the returned rules to workspace.stage or project.stage. Only slope creates a draft directly.
+-- Stage template rules. Only slope creates a draft.
 local M = {}
 
 local function dimension(n)
