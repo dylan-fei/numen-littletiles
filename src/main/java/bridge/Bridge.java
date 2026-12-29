@@ -14,6 +14,7 @@ public final class Bridge {
 
     public Bridge(net.neoforged.bus.api.IEventBus bus) {
         Projection.register(bus);
+        MaterialRegistry.register(bus);
         register(com.dwinovo.numen.api.platform.Services.platform().modResource("numen_littletiles", "numen"));
     }
 
