@@ -6,6 +6,12 @@
 
 modrinth：https://modrinth.com/mod/numen-littletiles
 
+curseforge:https://www.curseforge.com/minecraft/mc-mods/numen-littletiles-unofficial
+
+演示视频：https://www.bilibili.com/video/BV1im2rz5EfR?vd_source=b48f41b3851c2ce6f399fcb1592052ec
+
+> 注意：这个项目完全是由ai开发的
+
 本项目由社区独立开发，原创部分采用 [MIT 许可证](LICENSE)。你可以使用、修改和再分发桥接代码，复制全部或实质性部分时须保留版权及许可声明。游戏、依赖和外部素材仍适用各自的[第三方授权条款](THIRD_PARTY_NOTICES.md)。
 
 **本项目并非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，与两家公司均无关联。**

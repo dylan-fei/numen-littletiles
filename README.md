@@ -4,6 +4,12 @@ English · [简体中文](README.zh-CN.md) · [MIT License](LICENSE) · [Third-p
 
 see on modrinth:https://modrinth.com/mod/numen-littletiles
 
+see on curseforge:https://www.curseforge.com/minecraft/mc-mods/numen-littletiles-unofficial
+
+Watch the sample video:https://www.bilibili.com/video/BV1im2rz5EfR?vd_source=b48f41b3851c2ce6f399fcb1592052ec
+
+> Note this project was developed by AI
+
 Build mathematical solids in Minecraft with a Numen companion. The bridge adds Lua APIs to Numen MCP for drafting, reviewing and placing LittleTiles models. Each saved design has four rendered views and a content-based ID. Large projects use a shared coordinate system across partitions.
 
 This independent community project is distributed under the [MIT License](LICENSE). You may use, modify and redistribute the original bridge code. Keep the copyright and permission notices in copies or substantial portions. The [third-party terms](THIRD_PARTY_NOTICES.md) still apply to the game, dependencies and external assets.
